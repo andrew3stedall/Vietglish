@@ -1,0 +1,121 @@
+# User guide
+
+How to use Vietglish in a real conversation.
+
+## The screen
+
+```
+┌───────────────────────────────────────────────────────────┐
+│ Vietglish                              Translate mode [●] │  ← master on/off
+├───────────────────────────────────────────────────────────┤
+│ My voice [My clone ▾]        Hands-free [ ]               │
+│ Read English to me [ ]  Who am I talking to? [_________]  │  ← settings
+├───────────────────────────────────────────────────────────┤
+│ ┌ THEM ─────────────────────┐                             │
+│ │ Have you eaten yet?       │  ← English translation      │
+│ │ Con ăn cơm chưa?          │  ← what they said           │
+│ └───────────────────────────┘                             │
+│                    ┌ YOU ─────────────────────────────┐   │
+│                    │ Dạ con ăn rồi, cảm ơn cô.        │   │ ← tap to replay
+│                    │ Yes I have, thank you.           │   │
+│                    └──────────────────────────────────┘   │
+│ ┌ THEM · HEARING ┐                                        │
+│ │ Vậy thì …      │  ← live text while someone is talking  │
+│ └────────────────┘                                        │
+├───────────────────────────────────────────────────────────┤
+│              ● Listening for Vietnamese…                  │  ← status line
+│            (       Hold to talk        )                  │  ← talk button
+│                  Clear conversation                       │
+└───────────────────────────────────────────────────────────┘
+```
+
+### Controls
+
+| Control | What it does |
+| --- | --- |
+| **Translate mode** | Turns the microphone on and off. When off, nothing is recorded or sent anywhere. Turning it off also stops any voice that is playing. |
+| **My voice** | Which of your ElevenLabs voices speaks your Vietnamese lines. Your own (cloned, professional and designed) voices are listed first. The choice is remembered in this browser. |
+| **Hands-free** | When on, you don't hold the button. Each sentence's language decides who said it. See [Hands-free](#2-hands-free). Remembered in this browser. |
+| **Read English to me** | Reads their translated lines aloud with your browser's built-in English voice, for when you can't look at the screen. The mic pauses while it reads. Remembered in this browser. |
+| **Who am I talking to?** | A short note sent with every translation so Claude picks the right Vietnamese pronouns and tone. Remembered in this browser. |
+| **Talk button** | Hold to speak English. Release to translate and speak. Pressing it also cuts off any voice that is still playing. |
+| <kbd>Space</kbd> | Same as holding the talk button, as long as you're not typing in the note box. |
+| **Your Vietnamese line** | Tap or click it to hear it again. |
+| **Clear conversation** | Empties the screen. The last few lines are also what Claude uses as context, so clearing starts its memory fresh too. |
+
+### Status line
+
+| Status | Meaning |
+| --- | --- |
+| Translate mode is off | The mic is off. |
+| Connecting… | Opening a speech-to-text connection. Audio captured during this moment is kept and sent once connected, so you can start talking straight away. |
+| Listening for Vietnamese… | Normal mode. Anything said is treated as them speaking Vietnamese. |
+| Listening hands-free (Vietnamese or English)… | Hands-free mode. |
+| Listening to you (English)… | You're holding the button. |
+| Speaking… | Your voice (or the English read-out) is playing. The mic is paused so it doesn't transcribe the app itself. |
+
+## Three ways to talk
+
+### 1. Hold to talk (default)
+
+Best for reliability, especially with short replies.
+
+1. Turn on **Translate mode**. The app listens for Vietnamese.
+2. They talk. Each sentence appears as a **Them** bubble: the English translation in large text with their original Vietnamese underneath. Translations stream in word by word.
+3. To reply, hold the button (or <kbd>Space</kbd>) and speak English.
+4. Let go. Your sentence appears as a **You** bubble, the Vietnamese translation streams in, and then it is spoken in your voice.
+5. While your voice plays, the mic pauses. When it finishes, the app goes back to listening for Vietnamese.
+
+You can say several sentences in one hold. Each sentence becomes its own bubble and they're spoken in order.
+
+### 2. Hands-free
+
+Turn on **Hands-free** and nobody presses anything. The speech-to-text service detects the language of each sentence:
+
+- Vietnamese → a **Them** bubble, translated into English.
+- English → a **You** bubble, translated into Vietnamese and spoken in your voice.
+
+The talk button changes to **Hold to force English**. Use it if the app keeps mistaking one of your sentences for Vietnamese.
+
+Hands-free works best with full sentences. Very short replies like "dạ", "ừ" or "ok" can be put on the wrong side. If that happens a lot, switch back to hold-to-talk.
+
+### 3. Replaying a line
+
+Tap any of your Vietnamese lines to play it again, for example if they didn't catch it. Replaying stops anything else that is playing.
+
+## Speakers vs earbuds
+
+Everything the app plays, both your Vietnamese voice and the optional English read-out, goes to your device's current audio output. The app can't send one to a speaker and the other to earbuds.
+
+- **Use the speaker (recommended).** The other person needs to hear your Vietnamese voice, so play it out loud from the laptop, phone or a Bluetooth speaker.
+- **Earbuds** only make sense if you're showing them the screen or don't need them to hear your voice, because your Vietnamese lines will play in your ears.
+
+The mic pauses whenever the app is speaking so it never hears and re-translates its own voice. While a line is playing, anything they say is not captured, so let it finish before they reply. Pressing the talk button cuts the playback short.
+
+**Read English to me** also pauses the mic while it reads. Leave it off unless you can't look at the screen. It makes each of their sentences take longer.
+
+The mic uses the browser's echo cancellation and noise suppression.
+
+## Tips for good translations
+
+**Fill in "Who am I talking to?"** Vietnamese pronouns depend on age and relationship, and getting them wrong sounds odd or rude. A short note fixes it, for example:
+
+- `my girlfriend's mum, call her cô, I'm cháu`
+- `a shop owner about my age, use anh/em, I'm em`
+- `my partner's grandfather, very formal, call him ông, I'm cháu`
+
+Without a note, Claude uses the earlier conversation as a guide and otherwise chooses warm, polite forms.
+
+**Speak in whole sentences.** Each sentence is transcribed and translated as it is finished, so complete thoughts translate better than fragments.
+
+**Pause briefly between sentences.** The speech-to-text service uses a short silence to decide a sentence has ended.
+
+**Names and places.** If a name keeps coming out wrong, mention it in the note box, for example `her name is Thảo`.
+
+**Earlier lines help.** Claude sees the last 8 translated lines, so it can resolve "it", "there" or a mis-heard word from context. Use **Clear conversation** when you change topic or person.
+
+## What is and isn't kept
+
+- The conversation is only in the open page. Reloading or closing the tab erases it.
+- Your voice choice, the note, and the two switches are saved in this browser (`localStorage`) so they're there next time.
+- See [Configuration → What the browser remembers](configuration.md#what-the-browser-remembers) for the exact keys.

@@ -1,0 +1,85 @@
+# Configuration
+
+All configuration is done with environment variables in `.env.local` at the project root. Restart `npm run dev` after changing it. A template is in [`.env.example`](../.env.example).
+
+## Environment variables
+
+### Required
+
+| Variable | Used by | Description |
+| --- | --- | --- |
+| `ANTHROPIC_API_KEY` | `/api/translate` | Your Anthropic API key. The Anthropic SDK also accepts its other credential sources (for example `ANTHROPIC_AUTH_TOKEN` or an `ant auth login` profile), but an API key is the simplest. |
+| `ELEVENLABS_API_KEY` | `/api/voices`, `/api/tts`, `/api/scribe-token` | Your ElevenLabs API key. Needs the **Voices** (read), **Text to Speech** and **Speech to Text** permissions. |
+
+### Optional
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `ELEVENLABS_VOICE_ID` | none | Voice to select the first time the app opens, and the fallback for `/api/tts` if no voice is passed. After you pick a voice in the app, the browser's saved choice wins. |
+| `ANTHROPIC_MODEL` | `claude-opus-5-5` | Claude model used for translation. See [Choosing a Claude model](#choosing-a-claude-model). |
+| `ANTHROPIC_EFFORT` | `low` | How much Claude thinks before answering: `low`, `medium` or `high`. Higher is slower and costs more. `low` is plenty for one sentence. |
+| `ELEVENLABS_STT_MODEL` | `scribe_v3_live` | Realtime speech-to-text model. `scribe_v2_realtime` is the previous one. |
+| `ELEVENLABS_MODEL` | `eleven_v4` | Text-to-speech model for your voice. See [Choosing a voice model](#choosing-a-voice-model). |
+
+## Choosing a Claude model
+
+Translation of a single spoken sentence is an easy task, so the main trade-off is speed and cost.
+
+| Model | Speed | Cost per hour* | Notes |
+| --- | --- | --- | --- |
+| `claude-opus-5-5` (default) | Slower | ~$2 | Most capable. Thinking can't be switched off on this model, so `ANTHROPIC_EFFORT=low` keeps it short. |
+| `claude-sonnet-5-5` | Medium | ~$1 | Middle ground. |
+| `claude-haiku-5-5` | Fastest | ~$0.05 | Usually just as good for one-sentence translation, and noticeably snappier. Worth trying first. |
+
+\*About 300 translated lines an hour, each with ~800 input tokens and 100–200 output tokens. Estimates from list prices as of November 2026; check [Anthropic's pricing](https://www.anthropic.com/pricing) for current rates.
+
+On Opus 5 / 5.5, Sonnet 5.5 and Fable / Mythos 5.x, requests turn on Anthropic's server-side fallback (`fallbacks: "default"`). If a safety classifier declines a translation, the API retries it on a fallback model in the same call. Other models, including Haiku 5.5, don't support it, so the app leaves it off for them automatically (the `FALLBACKS` check in [`app/api/translate/route.ts`](../app/api/translate/route.ts)). A translation that is still declined is logged in the server console, and its bubble shows "…" instead of text.
+
+## Choosing a voice model
+
+| Model | Notes |
+| --- | --- |
+| `eleven_v4` (default) | ElevenLabs' flagship. Documented to work with the streaming endpoint and with instant and professional voice clones. $0.08 per 1,000 characters on the API price list. No latency figure is published. |
+| `eleven_v4_turbo` | Built for real-time conversation, ~100 ms model latency, half the price. ElevenLabs' docs don't explicitly confirm it on the streaming endpoint this app uses, so try it. If you get an error, switch back. |
+| `eleven_flash_v2_5` | Older low-latency model, also supports Vietnamese. |
+
+All three support Vietnamese. The app always sends `language_code: "vi"`.
+
+## Speech-to-text settings
+
+These are set in code ([`lib/scribe.ts`](../lib/scribe.ts)), not environment variables:
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| Audio format | 16 kHz mono PCM (`pcm_16000`) | Scribe's default. The browser's mic is resampled in an audio worklet. |
+| Chunk size | 100 ms | Small enough for live partial text. |
+| Commit strategy | `vad` | Scribe decides a sentence has ended when there's a pause. |
+| Language | `vi` normally, `en` while the button is held, auto-detect in hands-free | See [Architecture → Listening modes](architecture.md#listening-modes). |
+| Buffer while connecting | up to 15 s | Audio captured before a connection is ready is queued, not lost. |
+
+Scribe also accepts VAD tuning parameters (`vad_silence_threshold_secs`, `vad_threshold`, `min_speech_duration_ms`, `min_silence_duration_ms`). The app leaves them at ElevenLabs' defaults, which aren't documented. If sentences are cut too early or finish too slowly, add them to the query string in `Session.connect()` in `lib/scribe.ts`.
+
+## What the browser remembers
+
+Saved in `localStorage` for this site only:
+
+| Key | Value |
+| --- | --- |
+| `vietglish.voice` | Selected ElevenLabs voice ID |
+| `vietglish.notes` | The "Who am I talking to?" note |
+| `vietglish.handsFree` | `"1"` or `"0"` |
+| `vietglish.readEnglish` | `"1"` or `"0"` |
+
+The conversation itself is never saved. If `localStorage` is unavailable (some private windows), the app still works and simply forgets these between visits.
+
+## Running costs
+
+Rough cost of one hour of steady conversation, from list prices as of November 2026:
+
+| Service | Usage | Cost |
+| --- | --- | --- |
+| ElevenLabs Scribe realtime | Billed per second while the mic is streaming | ~$0.22 / hour |
+| Claude | ~300 short translations | ~$2 (Opus 5.5) or ~$0.05 (Haiku 5.5) |
+| ElevenLabs voice | Only your lines, ~9,000 characters | ~$0.70 (`eleven_v4`), ~$0.35 (`eleven_v4_turbo`) |
+
+The mic only streams while **Translate mode** is on and nothing is playing, so turn it off when you're not using it. On an ElevenLabs subscription plan, usage comes out of your plan's credits instead of being billed in dollars.

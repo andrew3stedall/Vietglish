@@ -1,2 +1,43 @@
 # Vietglish
-quick dev to translate English and Vietnamese using eleven labs
+
+A live interpreter for talking face to face with someone who speaks Vietnamese. It runs on your own computer at `localhost`.
+
+- **Them:** turn on **Translate mode**. The app listens for Vietnamese and shows each sentence in English as they speak.
+- **You:** hold the big button (or hold <kbd>Space</kbd>) and speak English. When you let go, it is translated into Vietnamese and spoken aloud in **your own ElevenLabs voice**.
+- **Hands-free:** flip the switch and nobody has to hold anything. The language of each sentence decides which way it is translated.
+
+| Piece | Used for |
+| --- | --- |
+| [Next.js](https://nextjs.org) 16 + React 19 | The app and its small local server |
+| [UI SDK](https://github.com/vercel-labs/ui) (`@ui-sdk/react`) | Switches, voice picker and the talk button |
+| [ElevenLabs Scribe](https://elevenlabs.io/docs/api-reference/speech-to-text/v-1-speech-to-text-realtime) realtime | Speech-to-text |
+| [Claude](https://platform.claude.com) (Anthropic API) | Translation |
+| [ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-speech/stream) text-to-speech | Speaking Vietnamese in your voice |
+
+## Quick start
+
+You need Node 20 or newer, a current browser (Chrome, Edge, Firefox or Safari), an Anthropic API key and an ElevenLabs API key.
+
+```bash
+npm install
+cp .env.example .env.local   # add ANTHROPIC_API_KEY and ELEVENLABS_API_KEY
+npm run dev
+```
+
+Open http://localhost:3000, allow the microphone, pick your voice and turn on **Translate mode**.
+
+## Documentation
+
+| Page | What's in it |
+| --- | --- |
+| [Getting started](docs/getting-started.md) | Accounts, API keys and their permissions, first run, using it from your phone |
+| [User guide](docs/user-guide.md) | Every control on the screen, the three ways of talking, tips for good translations |
+| [Configuration](docs/configuration.md) | Environment variables, model choices, what is saved in the browser, running costs |
+| [Architecture](docs/architecture.md) | How audio becomes text, then a translation, then speech, with diagrams |
+| [API reference](docs/api.md) | The four local server routes: requests, responses and errors |
+| [Development](docs/development.md) | Project layout, scripts, changing the prompt, adding languages, known gaps |
+| [Troubleshooting](docs/troubleshooting.md) | Symptoms, causes and fixes |
+
+## Privacy in one paragraph
+
+Your API keys stay on the local Next.js server and are never sent to the browser. Microphone audio streams to ElevenLabs for transcription. The transcribed text, the last few lines of conversation and your "Who am I talking to?" note go to Anthropic for translation. Your Vietnamese lines go to ElevenLabs to be spoken. The conversation itself is not saved anywhere and disappears when you reload the page. See [Architecture → Data and privacy](docs/architecture.md#data-and-privacy).
