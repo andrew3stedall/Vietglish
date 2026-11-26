@@ -1,0 +1,222 @@
+# Architecture
+
+Vietglish is one Next.js app. The browser does the audio work and draws the screen. A small server in the same process holds the API keys and talks to Anthropic and ElevenLabs.
+
+## Overview
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    MIC[Microphone] --> WK[Audio worklet<br/>16 kHz PCM, 100 ms chunks]
+    WK --> SL[ScribeListener<br/>lib/scribe.ts]
+    UI[Translator screen<br/>app/translator.tsx]
+    AUD[Audio element]
+  end
+
+  subgraph "Local Next.js server"
+    TOK["/api/scribe-token"]
+    TR["/api/translate"]
+    TTS["/api/tts"]
+    VO["/api/voices"]
+  end
+
+  subgraph Cloud
+    SCRIBE[(ElevenLabs Scribe<br/>realtime STT)]
+    CLAUDE[(Anthropic API<br/>Claude)]
+    ELTTS[(ElevenLabs<br/>text-to-speech)]
+  end
+
+  SL -- token --> TOK -- API key --> SCRIBE
+  SL <-->|"WebSocket: audio out, text back"| SCRIBE
+  SL -- finished sentence --> UI
+  UI -- sentence + context --> TR -- streamed --> CLAUDE
+  UI -- "your Vietnamese line" --> AUD -- GET --> TTS -- streamed mp3 --> ELTTS
+  UI --> VO --> ELTTS
+```
+
+The only connection that goes from the browser straight to a cloud service is the speech-to-text WebSocket. It authenticates with a single-use token that the server creates, so the ElevenLabs API key never leaves your machine's server process.
+
+## Files
+
+| File | Runs in | Responsibility |
+| --- | --- | --- |
+| `app/layout.tsx` | Server | Page shell. Imports UI SDK's default stylesheet and `globals.css`. |
+| `app/page.tsx` | Server | Renders `<Translator />`. |
+| `app/translator.tsx` | Browser | All screen state: turns, settings, the talk button, playback queue, deciding what the mic should listen for. |
+| `app/globals.css` | Browser | Styles, light and dark. Overrides UI SDK's `--ui-*` tokens. |
+| `lib/scribe.ts` | Browser | Mic capture, resampling, Scribe WebSocket sessions, token prefetching, reconnects. |
+| `lib/prompt.ts` | Both | The translation system prompt and the per-request user message builder. Shared types. |
+| `lib/elevenlabs.ts` | Server | ElevenLabs base URL and API key helpers. |
+| `app/api/translate/route.ts` | Server | Streams a translation from Claude. |
+| `app/api/tts/route.ts` | Server | Streams speech from ElevenLabs in the chosen voice. |
+| `app/api/voices/route.ts` | Server | Lists your ElevenLabs voices. |
+| `app/api/scribe-token/route.ts` | Server | Creates a single-use speech-to-text token. |
+
+## One turn, end to end
+
+### When they speak (Vietnamese)
+
+```mermaid
+sequenceDiagram
+  participant M as Mic + worklet
+  participant S as ScribeListener
+  participant E as ElevenLabs Scribe
+  participant U as Translator screen
+  participant T as /api/translate
+  participant C as Claude
+
+  M->>S: 100 ms PCM chunks
+  S->>E: input_audio_chunk (base64)
+  E-->>S: partial_transcript "Con ăn cơm..."
+  S-->>U: onInterim → "hearing" bubble
+  E-->>S: committed_transcript "Con ăn cơm chưa?"
+  S-->>U: onFinal(text, "vi")
+  U->>T: POST {text, direction: "vi-en", context, notes}
+  T->>C: messages.stream(...)
+  C-->>T: text deltas
+  T-->>U: streamed plain text
+  U-->>U: "Them" bubble fills in word by word
+```
+
+If **Read English to me** is on, the finished English is then read aloud with the browser's `speechSynthesis`, through the same playback queue as your voice.
+
+### When you speak (English)
+
+```mermaid
+sequenceDiagram
+  participant U as Translator screen
+  participant S as ScribeListener
+  participant E as ElevenLabs Scribe
+  participant T as /api/translate
+  participant V as /api/tts
+  participant X as ElevenLabs TTS
+
+  U->>S: button down → set("en")
+  S->>E: finish Vietnamese session, open English session
+  Note over S: audio is queued until the new socket is open
+  S->>E: audio chunks
+  U->>S: button up → set("vi")
+  S->>E: final chunk with commit=true, then close
+  E-->>S: committed_transcript "Yes I have, thank you."
+  S-->>U: onFinal(text, "en")
+  U->>T: POST {text, direction: "en-vi", ...}
+  T-->>U: streamed "Dạ con ăn rồi, cảm ơn cô."
+  U->>S: set(null) while speaking
+  U->>V: audio.src = /api/tts?voiceId=…&text=…
+  V->>X: POST /v1/text-to-speech/{voice}/stream
+  X-->>V: mp3 bytes
+  V-->>U: mp3 bytes (plays as they arrive)
+  U->>S: playback ended → set("vi")
+```
+
+Pointing an `<audio>` element at a `GET` URL is deliberate. The browser starts playing as soon as the first bytes arrive, without waiting for the whole clip.
+
+## Listening modes
+
+The screen decides what the mic should listen for from four pieces of state, in `app/translator.tsx`:
+
+```ts
+const want =
+  !on        ? null     // Translate mode off: release the mic entirely
+: talking    ? "en"     // button or Space held
+: speaking   ? null     // app is playing audio: don't transcribe ourselves
+: handsFree  ? "auto"
+:              "vi";
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> Off
+  Off --> Vietnamese: Translate mode on
+  Vietnamese --> English: hold button
+  English --> Vietnamese: release (Hands-free off)
+  English --> Auto: release (Hands-free on)
+  Vietnamese --> Paused: voice starts playing
+  Auto --> Paused: voice starts playing
+  Paused --> Vietnamese: playback ends (Hands-free off)
+  Paused --> Auto: playback ends (Hands-free on)
+  Paused --> English: hold button (cuts playback)
+  Auto --> English: hold button
+  Vietnamese --> Auto: Hands-free on
+  Auto --> Vietnamese: Hands-free off
+  Vietnamese --> Off: Translate mode off
+  Auto --> Off: Translate mode off
+  English --> Off: Translate mode off
+  Paused --> Off: Translate mode off
+```
+
+`ScribeListener.set(mode)` maps each mode to a Scribe session:
+
+| Mode | Scribe query parameters | Transcript event used | Language of the result |
+| --- | --- | --- | --- |
+| `"vi"` | `language_code=vi` | `committed_transcript` | Always Vietnamese → "Them" |
+| `"en"` | `language_code=en` | `committed_transcript` | Always English → "You" |
+| `"auto"` | `include_language_detection=true&include_timestamps=true` | `committed_transcript_with_timestamps` | From its `language_code`. If that's missing or another language, the text is checked for Vietnamese letters (ă, ơ, ư, đ, tone marks…). |
+| `null` | no session | — | Mic stays open but audio is dropped |
+
+Every session uses `model_id` from the server (default `scribe_v3_live`), `audio_format=pcm_16000` and `commit_strategy=vad`.
+
+## Inside `lib/scribe.ts`
+
+### Audio capture
+
+1. `getUserMedia` opens the mic with echo cancellation, noise suppression and auto gain.
+2. An `AudioContext` at the device's native rate (usually 44.1 or 48 kHz) feeds an inline `AudioWorklet` called `pcm-chunker`.
+3. The worklet takes the first channel, resamples to 16 kHz with linear interpolation, converts to 16-bit integers and posts 1,600-sample (100 ms) chunks to the main thread.
+4. The main thread base64-encodes each chunk and hands it to the current session, if there is one.
+
+The worklet is connected to the audio output so every browser keeps running it, but it never writes any samples, so nothing is heard.
+
+The mic stays open while Translate mode is on, even while paused, so switching modes doesn't wait for the mic to restart. Turning Translate mode off calls `release()`, which stops the mic tracks and closes the audio context.
+
+### Sessions
+
+Each `Session` is one WebSocket with one fixed mode. Switching modes calls `finish()` on the old session and creates a new one immediately:
+
+- **Connecting:** the session takes a token, opens the socket and queues incoming audio (up to 150 chunks, 15 s). On `open` it flushes the queue in order.
+- **Finishing:** it stops accepting audio and sends 100 ms of silence with `commit: true` to force out the last sentence. It closes when the committed transcript arrives, or after 2.5 s if nothing comes back. If it was never sent any audio, it closes straight away.
+- **Results from a finishing session** still go through `onFinal` with that session's language. This is why releasing the button doesn't lose your last sentence even though a Vietnamese session has already started.
+- **Unexpected close:** if the current session drops, the listener reconnects with exponential backoff: 0.5 s, 1 s, 2 s, 4 s, then 8 s at most. The backoff resets once a session has stayed up for 10 s.
+
+### Tokens
+
+Tokens are single-use and expire after 15 minutes. `TokenPool` keeps one spare token fetched ahead of time so that switching modes doesn't wait on an extra round trip. A spare older than 10 minutes is thrown away and a fresh one fetched.
+
+### Filtering
+
+Committed text is dropped if it is empty, contains no letters or digits, or is entirely a bracketed sound tag such as `(laughs)` or `[music]`.
+
+## Translation
+
+`/api/translate` sends one request per finished sentence. Its parts are:
+
+- **System prompt** (`lib/prompt.ts` → `SYSTEM_PROMPT`). Describes the interpreter role. Output must be only the translation. Speech recognition errors should be inferred from context. Vietnamese pronouns should follow the relationship. Numbers should be written the way they're spoken.
+- **User message** (`buildUserMessage`), made of three XML-tagged sections:
+  - `<speaker_notes>`: the "Who am I talking to?" note, if any.
+  - `<conversation_so_far>`: the last 8 finished turns, both original and translation.
+  - `<utterance>`: the sentence to translate, with the direction stated just before it.
+- **Model call:** Anthropic SDK `client.beta.messages.stream()`, `max_tokens: 2048`, `output_config.effort` from `ANTHROPIC_EFFORT` (default `low`). Server-side refusal fallback is on for models that support it.
+- **Streaming:** the route waits for the first stream event before replying. That way an authentication or rate-limit error becomes a proper HTTP error response rather than a broken stream. After that, text deltas are written to a plain-text response as they arrive.
+
+Translations run in parallel. If they say two sentences quickly, both are translated at once and each fills in its own bubble.
+
+## Playback
+
+Everything the app plays goes through one promise queue in `translator.tsx`, so lines are spoken in order and never overlap. While anything is playing, `speaking` is true and the mic mode is `null`.
+
+Interrupting (pressing the talk button, replaying a line, or turning Translate mode off) increments a generation counter and stops the current clip. Clips queued before the interruption see the old generation and are skipped.
+
+If the `<audio>` element fails, it can't read the server's error message, so the app fetches the same URL once more to get the JSON error and shows it in the banner.
+
+## Data and privacy
+
+| Data | Where it goes | Kept? |
+| --- | --- | --- |
+| API keys | Read by the local server from `.env.local` | Never sent to the browser |
+| Mic audio | Browser → ElevenLabs Scribe, while Translate mode is on and nothing is playing | Subject to ElevenLabs' policies. The realtime API has an `enable_logging` option (default on) that the app doesn't change. |
+| Transcribed text, last 8 turns, your note | Browser → local server → Anthropic | Subject to Anthropic's API data policies |
+| Your Vietnamese lines | Browser → local server → ElevenLabs TTS | Subject to ElevenLabs' policies |
+| Conversation on screen | Browser memory only | Gone on reload |
+| Settings (voice, note, switches) | Browser `localStorage` | Until you clear site data |
+
+The server runs on your computer, but `next dev` listens on every network interface by default, so other devices on the same network can open it. Anyone who can reach it can spend your API credit, so only run it on networks you trust. To limit it to this computer, start it with `npm run dev -- -H 127.0.0.1`.
