@@ -83,7 +83,17 @@ Hands-free works best with full sentences. Very short replies like "dạ", "ừ"
 
 When more than one person is speaking Vietnamese, each of their bubbles gets a coloured tag (**Speaker 1**, **Speaker 2**…). If two people speak back to back without a pause, the app splits what was heard into one bubble per person. Tap a tag to give that person a name, such as "Cô Lan". Names and speaker numbers are passed to the translator, which helps it pick the right Vietnamese pronouns for whoever spoke to you last.
 
-The tags only last while the connection stays up. Speaker numbers carry on across your replies, but turning Translate mode off and on, or switching Hands-free, starts the numbering for new people again. Names aren't remembered after a reload.
+#### Remembering people
+
+In the same dialog, turn on **Remember their voice** and press **Save**. The app needs about 2 seconds of that person's speech first; the dialog says how much it has heard. Next time they talk, even on another day, their tag shows their name with a ◉ to say it was recognised by voice. Their "how to address them" note goes to the translator too.
+
+- **If it guesses wrong**, tap the tag and choose **Not *name***. It won't suggest that person for that voice again in this session.
+- **Saving again** after more conversation adds to their voiceprint, which makes recognition more reliable.
+- **Saved voices** in the settings lists everyone saved, with **Forget** to delete them.
+- **Ask people before saving their voice.** Only a voiceprint is stored, not a recording, in `data/voiceprints.json` on the computer running the app. Nothing about it is sent to ElevenLabs or Anthropic.
+- Short replies like "dạ" carry too little voice to recognise. Their tag picks up the name once the person has said a little more.
+
+The tags only last while the connection stays up. Speaker numbers carry on across your replies, but turning Translate mode off and on, or switching Hands-free, starts the numbering for new people again. Names you type without **Remember their voice** are forgotten on reload.
 
 ### 3. Replaying a line
 
@@ -123,5 +133,6 @@ Without a note, Claude uses the earlier conversation as a guide and otherwise ch
 ## What is and isn't kept
 
 - The conversation is only in the open page. Reloading or closing the tab erases it.
+- Voices you chose to remember are kept as voiceprints in `data/voiceprints.json` on the computer running the app, until you **Forget** them or delete the file.
 - Your voice choice, the note, and the two switches are saved in this browser (`localStorage`) so they're there next time.
 - See [Configuration → What the browser remembers](configuration.md#what-the-browser-remembers) for the exact keys.

@@ -5,3 +5,7 @@ next-env.d.ts
 .env
 *.tsbuildinfo
 certificates/
+
+# On-device voice recognition: downloaded model and saved voiceprints
+models/
+data/

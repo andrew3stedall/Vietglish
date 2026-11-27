@@ -5,6 +5,7 @@ A live interpreter for talking face to face with someone who speaks Vietnamese. 
 - **Them:** turn on **Translate mode**. The app listens for Vietnamese and shows each sentence in English as they speak.
 - **You:** hold the big button (or hold <kbd>Space</kbd>) and speak English. When you let go, it is translated into Vietnamese and spoken aloud in **your own ElevenLabs voice**.
 - **Hands-free:** flip the switch and nobody has to hold anything. The language of each sentence decides which way it is translated.
+- **Groups:** each Vietnamese speaker gets their own tag. Save someone's voice once and the app recognises them by name next time, using a voice model that runs on your computer.
 
 | Piece | Used for |
 | --- | --- |
@@ -13,6 +14,7 @@ A live interpreter for talking face to face with someone who speaks Vietnamese. 
 | [ElevenLabs Scribe](https://elevenlabs.io/docs/api-reference/speech-to-text/v-1-speech-to-text-realtime) realtime | Speech-to-text |
 | [Claude](https://platform.claude.com) (Anthropic API) | Translation |
 | [ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-speech/stream) text-to-speech | Speaking Vietnamese in your voice |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) + 3D-Speaker CAM++ | Recognising saved people by voice, on your computer |
 
 ## Quick start
 
@@ -40,4 +42,4 @@ Open http://localhost:3000, allow the microphone, pick your voice and turn on **
 
 ## Privacy in one paragraph
 
-Your API keys stay on the local Next.js server and are never sent to the browser. Microphone audio streams to ElevenLabs for transcription. The transcribed text, the last few lines of conversation and your "Who am I talking to?" note go to Anthropic for translation. Your Vietnamese lines go to ElevenLabs to be spoken. The conversation itself is not saved anywhere and disappears when you reload the page. See [Architecture → Data and privacy](docs/architecture.md#data-and-privacy).
+Your API keys stay on the local Next.js server and are never sent to the browser. Microphone audio streams to ElevenLabs for transcription. The transcribed text, the last few lines of conversation and your "Who am I talking to?" note go to Anthropic for translation. Your Vietnamese lines go to ElevenLabs to be spoken. The conversation itself is not saved anywhere and disappears when you reload the page. If you choose to remember someone's voice, a voiceprint (a list of numbers, not a recording) is saved in `data/voiceprints.json` on your computer and never leaves it. See [Architecture → Data and privacy](docs/architecture.md#data-and-privacy).

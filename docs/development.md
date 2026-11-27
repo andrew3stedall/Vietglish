@@ -120,5 +120,6 @@ Other limitations:
 
 - **One device.** The app expects both people to be in the same room as one computer or phone.
 - **No saved history.** Reloading clears the conversation.
+- **Voice recognition thresholds** were tuned on synthesised voices only. Expect to adjust `VOICEPRINT_THRESHOLD` after trying it with real people.
 - **Mic pauses during playback**, so overlapping speech is lost. See the [user guide](user-guide.md#speakers-vs-earbuds).
 - **Short words in hands-free** ("dạ", "ok") can be put on the wrong side.

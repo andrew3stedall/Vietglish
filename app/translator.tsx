@@ -12,6 +12,7 @@ import {
 } from "@ui-sdk/react/select";
 import { ScribeListener, micSupported, type FinalMeta, type Mode, type SpokenLang } from "@/lib/scribe";
 import type { ContextLine, Direction } from "@/lib/prompt";
+import { SavedPeople, SpeakerDialog, fetchPeople, type Person, type Speaker, type SpeakerEdit } from "./people";
 
 type Turn = {
   id: number;
@@ -26,7 +27,6 @@ type Turn = {
   speaker?: string;
 };
 
-type Speaker = { n: number; name?: string };
 const SPEAKER_COLORS = 6;
 
 type DraftState = {
@@ -114,6 +114,8 @@ export function Translator() {
   const [heard, setHeard] = useState<{ text: string; lang: SpokenLang | null } | null>(null);
   const [draft, setDraft] = useState("");
   const [speakers, setSpeakers] = useState<Record<string, Speaker>>({});
+  const [people, setPeople] = useState<Person[]>([]);
+  const [editing, setEditing] = useState<string | null>(null); // speaker key in the dialog
   const [turns, setTurns] = useState<Turn[]>([]);
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voiceId, setVoiceId] = useState<string | null>(null);
@@ -138,6 +140,8 @@ export function Translator() {
   const talkingRef = useRef(false);
   const speakersRef = useRef<Record<string, Speaker>>({});
   const aliasRef = useRef<Record<string, string>>({}); // merged speaker keys -> surviving key
+  // Keys sent to the voiceprint server are unique to this page load.
+  const pageIdRef = useRef(Math.random().toString(36).slice(2, 10));
 
   turnsRef.current = turns;
   voiceIdRef.current = voiceId;
@@ -153,6 +157,9 @@ export function Translator() {
     setReadEnglish(load(READ_EN_KEY) === "1");
     setHandsFree(load(HANDS_FREE_KEY) === "1");
     audioRef.current = new Audio();
+    fetchPeople().then(setPeople, () => {
+      /* voice recognition is optional */
+    });
 
     fetch("/api/voices")
       .then(async (r) => {
@@ -193,6 +200,15 @@ export function Translator() {
     return sp ? sp.name || `Speaker ${sp.n}` : undefined;
   };
 
+  const patchSpeaker = (key: string, patch: Partial<Speaker> | ((sp: Speaker) => Partial<Speaker>)) => {
+    const k = resolveSpeaker(key);
+    const sp = speakersRef.current[k];
+    if (!sp) return;
+    const p = typeof patch === "function" ? patch(sp) : patch;
+    speakersRef.current = { ...speakersRef.current, [k]: { ...sp, ...p } };
+    setSpeakers(speakersRef.current);
+  };
+
   /** Give a new speaker the next number. Synchronous so a split commit numbers its runs in order. */
   const registerSpeaker = (key: string) => {
     const k = resolveSpeaker(key);
@@ -209,22 +225,111 @@ export function Translator() {
     if (a === b) return;
     aliasRef.current[a] = b;
     const all = { ...speakersRef.current };
-    if (all[a] && !all[b]) all[b] = all[a];
-    else if (all[a]?.name && !all[b]?.name) all[b] = { ...all[b], name: all[a].name };
+    const sa = all[a];
+    const sb = all[b];
+    if (sa && !sb) all[b] = sa;
+    else if (sa && sb && !sb.name && sa.name) {
+      all[b] = { ...sb, name: sa.name, notes: sa.notes, personId: sa.personId, auto: sa.auto, score: sa.score };
+    }
     delete all[a];
     speakersRef.current = all;
     setSpeakers(all);
     setTurns((ts) => ts.map((t) => (t.speaker === a ? { ...t, speaker: b } : t)));
   }, []);
 
-  const renameSpeaker = (key: string) => {
+  // ---- voice recognition ---------------------------------------------------
+  /** Send one sentence of a speaker's audio; the server builds up their voiceprint and looks for a saved match. */
+  const identify = (key: string, audio: Int16Array) => {
     const k = resolveSpeaker(key);
     const sp = speakersRef.current[k];
     if (!sp) return;
-    const name = window.prompt(`Name for Speaker ${sp.n}`, sp.name ?? "");
-    if (name === null) return;
-    speakersRef.current = { ...speakersRef.current, [k]: { ...sp, name: name.trim() || undefined } };
-    setSpeakers(speakersRef.current);
+    const q = new URLSearchParams({ key: `${pageIdRef.current}:${k}` });
+    if (sp.rejected?.length) q.set("exclude", sp.rejected.join(","));
+    fetch(`/api/voiceprints/identify?${q}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: audio.slice().buffer,
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { seconds: number; match: { id: string; name: string; notes: string; score: number } | null } | null) => {
+        if (!d) return;
+        patchSpeaker(k, (cur) => {
+          const next: Partial<Speaker> = { seconds: d.seconds };
+          // A name the user typed always wins over a voice match.
+          if (d.match && !cur.personId && !cur.name && !cur.rejected?.includes(d.match.id)) {
+            Object.assign(next, {
+              name: d.match.name,
+              notes: d.match.notes,
+              personId: d.match.id,
+              auto: true,
+              score: d.match.score,
+            });
+          }
+          return next;
+        });
+      })
+      .catch(() => {
+        /* best effort */
+      });
+  };
+
+  const saveSpeaker = async (key: string, edit: SpeakerEdit) => {
+    const k = resolveSpeaker(key);
+    const sp = speakersRef.current[k];
+    if (!sp) return;
+    const serverKey = `${pageIdRef.current}:${k}`;
+    let personId = sp.personId;
+    if (personId) {
+      // Already saved: update the label, and strengthen the voiceprint with what was heard since.
+      await fetch(`/api/voiceprints/${personId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: edit.name, notes: edit.notes }),
+      });
+      if ((sp.seconds ?? 0) >= 2) {
+        await fetch("/api/voiceprints", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ key: serverKey, id: personId, name: edit.name, notes: edit.notes }),
+        }).catch(() => null);
+      }
+    } else if (edit.remember && edit.name) {
+      const r = await fetch("/api/voiceprints", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: serverKey, name: edit.name, notes: edit.notes }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error ?? `Couldn't save their voice (HTTP ${r.status}).`);
+      personId = d.person.id;
+    }
+    patchSpeaker(k, { name: edit.name || sp.name, notes: edit.notes, personId, auto: false });
+    fetchPeople().then(setPeople, () => {});
+  };
+
+  const notThem = (key: string) => {
+    patchSpeaker(key, (sp) => ({
+      rejected: [...(sp.rejected ?? []), ...(sp.personId ? [sp.personId] : [])],
+      name: undefined,
+      notes: undefined,
+      personId: undefined,
+      auto: false,
+      score: undefined,
+    }));
+  };
+
+  const forgetPerson = async (p: Person) => {
+    await fetch(`/api/voiceprints/${p.id}`, { method: "DELETE" }).catch(() => null);
+    const all = { ...speakersRef.current };
+    for (const [k, sp] of Object.entries(all)) {
+      if (sp.personId !== p.id) continue;
+      all[k] = sp.auto
+        ? { ...sp, name: undefined, notes: undefined, personId: undefined, auto: false, score: undefined }
+        : { ...sp, personId: undefined };
+    }
+    speakersRef.current = all;
+    setSpeakers(all);
+    fetchPeople().then(setPeople, () => {});
   };
 
   const contextFor = (excludeId?: number): ContextLine[] =>
@@ -235,8 +340,13 @@ export function Translator() {
         who,
         source,
         translation,
-        speaker: speakerLabel(speaker),
+        speaker: speaker ? speakerWithNotes(speaker) : undefined,
       }));
+  const speakerWithNotes = (key: string) => {
+    const label = speakerLabel(key);
+    const notes = speakersRef.current[resolveSpeaker(key)]?.notes;
+    return label && notes ? `${label}: ${notes}` : label;
+  };
 
   const translate = useCallback(
     async (id: number, text: string, direction: Direction): Promise<string> => {
@@ -400,6 +510,7 @@ export function Translator() {
       const who = lang === "vi" ? "them" : "me";
       const speaker =
         who === "them" && meta.speaker ? registerSpeaker(`${meta.session}:${meta.speaker}`) : undefined;
+      if (speaker && meta.audio) identify(speaker, meta.audio);
       const d = draftRef.current;
       // If the last finished draft was made from exactly this sentence, it *is* the translation.
       const reuse = who === "them" && d.done && !!d.out && norm(d.src) === norm(text) ? d.out : null;
@@ -598,7 +709,15 @@ export function Translator() {
             }}
           />
         </label>
+        <SavedPeople people={people} onForget={forgetPerson} />
       </section>
+
+      <SpeakerDialog
+        speaker={editing ? (speakers[resolveSpeaker(editing)] ?? null) : null}
+        onSave={(edit) => saveSpeaker(editing!, edit)}
+        onNotThem={() => editing && notThem(editing)}
+        onClose={() => setEditing(null)}
+      />
 
       {!supported && (
         <p className="banner">This browser can't stream the microphone. Try a current Chrome, Edge, Firefox or Safari.</p>
@@ -633,9 +752,10 @@ export function Translator() {
                   type="button"
                   className={`speaker spk-${(speakers[resolveSpeaker(t.speaker)].n - 1) % SPEAKER_COLORS}`}
                   title="Tap to name this person"
-                  onClick={() => renameSpeaker(t.speaker!)}
+                  onClick={() => setEditing(resolveSpeaker(t.speaker!))}
                 >
                   {speakerLabel(t.speaker)}
+                  {speakers[resolveSpeaker(t.speaker)].auto ? " ◉" : ""}
                 </button>
               ) : (
                 "Them"

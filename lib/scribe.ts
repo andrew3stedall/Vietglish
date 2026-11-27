@@ -25,6 +25,8 @@ export type FinalMeta = {
   session: number;
   /** Scribe's speaker id (e.g. "speaker_1"), or null if unknown. */
   speaker: string | null;
+  /** This speaker's audio for this text (16 kHz mono PCM), when word timings were available. */
+  audio: Int16Array | null;
 };
 
 type Handlers = {
@@ -42,6 +44,9 @@ const MAX_QUEUED_CHUNKS = 150; // 15 s of audio while a socket connects
 const WS_URL = "wss://api.elevenlabs.io/v1/speech-to-text/realtime";
 // How long to hold a commit waiting for its speaker labels before giving up on them.
 const DIARIZE_WAIT_MS = 1200;
+// Audio sent to a session is kept this long so a sentence's words can be cut back out of it.
+const KEEP_AUDIO_SECONDS = 120;
+const CLIP_PAD_SECONDS = 0.1;
 
 // Runs on the audio thread: downmixes to mono, resamples to 16 kHz and posts 100 ms Int16 chunks.
 const WORKLET = `
@@ -118,30 +123,38 @@ function clean(text: string | undefined) {
 
 type Token = { token: string; model: string; diarize?: boolean; at: number };
 
-type Word = { text?: string; type?: string; speaker_id?: string | null };
-type Run = { speaker: string | null; words: string[] };
+type Word = { text?: string; type?: string; speaker_id?: string | null; start?: number; end?: number };
+type Run = { speaker: string | null; words: string[]; start: number; end: number };
 
 /** Groups words into consecutive same-speaker runs; a lone word inside a sentence sticks to its neighbour. */
-function speakerRuns(words: Word[]): { speaker: string | null; text: string }[] {
+function speakerRuns(words: Word[]): { speaker: string | null; text: string; start: number; end: number }[] {
   const runs: Run[] = [];
   for (const w of words) {
     if (w.type && w.type !== "word") continue;
     const t = (w.text ?? "").trim();
     if (!t) continue;
     const spk = w.speaker_id ?? null;
+    const start = typeof w.start === "number" ? w.start : NaN;
+    const end = typeof w.end === "number" ? w.end : start;
     const last = runs[runs.length - 1];
-    if (last && (last.speaker === spk || spk === null)) last.words.push(t);
-    else runs.push({ speaker: spk, words: [t] });
+    if (last && (last.speaker === spk || spk === null)) {
+      last.words.push(t);
+      last.start = Math.min(last.start, start);
+      last.end = Math.max(last.end, end);
+    } else runs.push({ speaker: spk, words: [t], start, end });
   }
   // Absorb one-word blips mid-sentence (diarization jitter at boundaries).
   const out: Run[] = [];
   for (const r of runs) {
     const prev = out[out.length - 1];
     const prevOpen = prev && !/[.?!…]$/.test(prev.words[prev.words.length - 1]);
-    if (prev && (prev.speaker === r.speaker || (r.words.length === 1 && prevOpen))) prev.words.push(...r.words);
-    else out.push({ ...r, words: [...r.words] });
+    if (prev && (prev.speaker === r.speaker || (r.words.length === 1 && prevOpen))) {
+      prev.words.push(...r.words);
+      prev.start = Math.min(prev.start, r.start);
+      prev.end = Math.max(prev.end, r.end);
+    } else out.push({ ...r, words: [...r.words] });
   }
-  return out.map((r) => ({ speaker: r.speaker, text: r.words.join(" ") }));
+  return out.map((r) => ({ speaker: r.speaker, text: r.words.join(" "), start: r.start, end: r.end }));
 }
 
 let sessionCounter = 0;
@@ -193,7 +206,12 @@ class Session {
   /** Parked: fed silence, errors suppressed. */
   quiet = false;
   private ws: WebSocket | null = null;
-  private queue: string[] = [];
+  private queue: ArrayBuffer[] = [];
+  // Everything sent so far, as chunks; recStart is the sample index of rec[0]. Scribe's word
+  // timestamps count seconds of audio received, so they index straight into this.
+  private rec: Int16Array[] = [];
+  private recStart = 0;
+  private recEnd = 0;
   private open = false;
   private finishing = false;
   private closed = false;
@@ -347,7 +365,12 @@ class Session {
     if (!text) return;
     const runs = p.words?.length ? speakerRuns(p.words) : [];
     if (runs.length <= 1) {
-      this.h.onFinal(text, this.lang(text, p.code), { session: this.id, speaker: runs[0]?.speaker ?? null });
+      const r = runs[0];
+      this.h.onFinal(text, this.lang(text, p.code), {
+        session: this.id,
+        speaker: r?.speaker ?? null,
+        audio: r ? this.clip(r.start, r.end) : null,
+      });
       return;
     }
     for (const r of runs) {
@@ -355,8 +378,26 @@ class Session {
       if (!t) continue;
       // With several people in one commit, Scribe's single language tag can't cover all of them.
       const lang = this.mode === "auto" ? pickLang(null, t) : this.mode;
-      this.h.onFinal(t, lang, { session: this.id, speaker: r.speaker });
+      this.h.onFinal(t, lang, { session: this.id, speaker: r.speaker, audio: this.clip(r.start, r.end) });
     }
+  }
+
+  /** The audio between two of Scribe's timestamps (seconds since the session's first chunk). */
+  private clip(startSec: number, endSec: number): Int16Array | null {
+    if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || endSec <= startSec) return null;
+    const a = Math.max(this.recStart, Math.floor((startSec - CLIP_PAD_SECONDS) * SAMPLE_RATE));
+    const b = Math.min(this.recEnd, Math.ceil((endSec + CLIP_PAD_SECONDS) * SAMPLE_RATE));
+    if (b <= a) return null;
+    const out = new Int16Array(b - a);
+    let pos = this.recStart;
+    for (const c of this.rec) {
+      const from = Math.max(a, pos);
+      const to = Math.min(b, pos + c.length);
+      if (to > from) out.set(c.subarray(from - pos, to - pos), from - a);
+      pos += c.length;
+      if (pos >= b) break;
+    }
+    return out;
   }
 
   private flushPending() {
@@ -368,11 +409,17 @@ class Session {
     }
   }
 
-  private sendNow(audio: string, commit: boolean) {
+  private sendNow(chunk: ArrayBuffer, commit: boolean) {
+    const pcm = new Int16Array(chunk);
+    this.rec.push(pcm);
+    this.recEnd += pcm.length;
+    while (this.rec.length && this.recEnd - this.recStart - this.rec[0].length > KEEP_AUDIO_SECONDS * SAMPLE_RATE) {
+      this.recStart += this.rec.shift()!.length;
+    }
     this.ws?.send(
       JSON.stringify({
         message_type: "input_audio_chunk",
-        audio_base_64: audio,
+        audio_base_64: toBase64(chunk),
         commit,
         sample_rate: SAMPLE_RATE,
       }),
@@ -384,10 +431,10 @@ class Session {
     return !this.finishing && !this.closed;
   }
 
-  send(audio: string) {
+  send(chunk: ArrayBuffer) {
     if (this.finishing || this.closed) return;
-    if (this.open) this.sendNow(audio, false);
-    else if (this.queue.length < MAX_QUEUED_CHUNKS) this.queue.push(audio);
+    if (this.open) this.sendNow(chunk, false);
+    else if (this.queue.length < MAX_QUEUED_CHUNKS) this.queue.push(chunk);
   }
 
   /** Stop taking audio, flush whatever was being said, then close. */
@@ -402,7 +449,7 @@ class Session {
   private commitAndClose() {
     if (!this.sentAudio) return this.close();
     // A short burst of silence carrying commit=true forces the last sentence out.
-    this.sendNow(toBase64(new Int16Array(SAMPLE_RATE / 10).buffer), true);
+    this.sendNow(new Int16Array(SAMPLE_RATE / 10).buffer, true);
     setTimeout(() => this.close(), 2500); // in case the commit never comes back
   }
 
@@ -427,7 +474,7 @@ class Session {
   }
 }
 
-const SILENCE_CHUNK = toBase64(new Int16Array(CHUNK_SAMPLES).buffer);
+const SILENCE_CHUNK = new Int16Array(CHUNK_SAMPLES).buffer;
 
 export class ScribeListener {
   private tokens = new TokenPool();
@@ -543,7 +590,7 @@ export class ScribeListener {
       const src = ctx.createMediaStreamSource(stream);
       const node = new AudioWorkletNode(ctx, "pcm-chunker");
       node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
-        this.session?.send(toBase64(e.data));
+        this.session?.send(e.data);
         this.parked?.send(SILENCE_CHUNK);
       };
       src.connect(node);
