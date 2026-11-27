@@ -79,6 +79,12 @@ The talk button changes to **Hold to force English**. Use it if the app keeps mi
 
 Hands-free works best with full sentences. Very short replies like "dạ", "ừ" or "ok" can be put on the wrong side. If that happens a lot, switch back to hold-to-talk.
 
+### Several people talking
+
+When more than one person is speaking Vietnamese, each of their bubbles gets a coloured tag (**Speaker 1**, **Speaker 2**…). If two people speak back to back without a pause, the app splits what was heard into one bubble per person. Tap a tag to give that person a name, such as "Cô Lan". Names and speaker numbers are passed to the translator, which helps it pick the right Vietnamese pronouns for whoever spoke to you last.
+
+The tags only last while the connection stays up. Speaker numbers carry on across your replies, but turning Translate mode off and on, or switching Hands-free, starts the numbering for new people again. Names aren't remembered after a reload.
+
 ### 3. Replaying a line
 
 Tap any of your Vietnamese lines to play it again, for example if they didn't catch it. Replaying stops anything else that is playing.

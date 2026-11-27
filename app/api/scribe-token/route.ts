@@ -33,5 +33,7 @@ export async function GET() {
   if (!data.token) {
     return Response.json({ error: "ElevenLabs returned no token." }, { status: 502 });
   }
-  return Response.json({ token: data.token, model: MODEL });
+  // Speaker labels on their side (scribe_v3_live only). ELEVENLABS_DIARIZE=off turns them off.
+  const diarize = process.env.ELEVENLABS_DIARIZE !== "off";
+  return Response.json({ token: data.token, model: MODEL, diarize });
 }
