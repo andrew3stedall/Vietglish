@@ -20,7 +20,64 @@ type Turn = {
   translation: string;
   status: "translating" | "done" | "error";
   error?: string;
+  /** Live draft carried over from while they were speaking, shown until the final translation catches up. */
+  draft?: string;
 };
+
+type DraftState = {
+  src: string; // text the current/last draft was made from
+  out: string; // that draft's translation so far
+  shown: string; // what the live bubble currently shows
+  done: boolean;
+  ctrl: AbortController | null;
+  pending: string | null; // newest interim text waiting for a draft
+  startedAt: number;
+  timer: ReturnType<typeof setTimeout> | null;
+};
+
+const DRAFT_MIN_GAP_MS = 300;
+
+const emptyDraft = (): DraftState => ({
+  src: "",
+  out: "",
+  shown: "",
+  done: false,
+  ctrl: null,
+  pending: null,
+  startedAt: 0,
+  timer: null,
+});
+
+/** For deciding whether a draft already covers the final text: ignore case, spacing and punctuation. */
+const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** POST to /api/translate and stream the text back, calling onText with everything received so far. */
+async function streamTranslation(
+  body: { text: string; direction: Direction; context: ContextLine[]; notes: string; partial?: boolean },
+  onText: (soFar: string) => void,
+  signal?: AbortSignal,
+): Promise<string> {
+  const res = await fetch("/api/translate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok || !res.body) {
+    const data = await res.json().catch(() => null);
+    throw new Error(data?.error ?? `Translation failed (HTTP ${res.status})`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let out = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    out += decoder.decode(value, { stream: true });
+    onText(out);
+  }
+  return (out + decoder.decode()).trim();
+}
 
 type Voice = { id: string; name: string; category: string };
 
@@ -50,6 +107,7 @@ export function Translator() {
   const [speaking, setSpeaking] = useState(false);
   const [micMode, setMicMode] = useState<Mode | null>(null);
   const [heard, setHeard] = useState<{ text: string; lang: SpokenLang | null } | null>(null);
+  const [draft, setDraft] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voiceId, setVoiceId] = useState<string | null>(null);
@@ -70,11 +128,14 @@ export function Translator() {
   const stopCurrent = useRef<(() => void) | null>(null);
   const nextId = useRef(1);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const draftRef = useRef<DraftState>(emptyDraft());
+  const talkingRef = useRef(false);
 
   turnsRef.current = turns;
   voiceIdRef.current = voiceId;
   notesRef.current = notes;
   readEnglishRef.current = readEnglish;
+  talkingRef.current = talking;
 
   // ---- setup -------------------------------------------------------------
   useEffect(() => {
@@ -104,43 +165,94 @@ export function Translator() {
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [turns, heard]);
+  }, [turns, heard, draft]);
 
   // ---- turns -------------------------------------------------------------
   const updateTurn = useCallback((id: number, patch: Partial<Turn>) => {
     setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, ...patch } : t)));
   }, []);
 
+  const contextFor = (excludeId?: number): ContextLine[] =>
+    turnsRef.current
+      .filter((t) => t.id !== excludeId && t.status === "done" && t.translation)
+      .slice(-8)
+      .map(({ who, source, translation }) => ({ who, source, translation }));
+
   const translate = useCallback(
     async (id: number, text: string, direction: Direction): Promise<string> => {
-      const context: ContextLine[] = turnsRef.current
-        .filter((t) => t.id !== id && t.status === "done" && t.translation)
-        .slice(-8)
-        .map(({ who, source, translation }) => ({ who, source, translation }));
-
-      const res = await fetch("/api/translate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, direction, context, notes: notesRef.current }),
-      });
-      if (!res.ok || !res.body) {
-        const data = await res.json().catch(() => null);
-        throw new Error(data?.error ?? `Translation failed (HTTP ${res.status})`);
-      }
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let out = "";
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        out += decoder.decode(value, { stream: true });
-        updateTurn(id, { translation: out });
-      }
-      out = (out + decoder.decode()).trim();
-      updateTurn(id, { translation: out, status: "done" });
+      const out = await streamTranslation(
+        { text, direction, context: contextFor(id), notes: notesRef.current },
+        (soFar) => updateTurn(id, { translation: soFar }),
+      );
+      updateTurn(id, { translation: out, status: "done", draft: undefined });
       return out;
     },
     [updateTurn],
+  );
+
+  // ---- live drafts of their Vietnamese -----------------------------------
+  // While they're still talking, keep translating the partial transcript so you can read along.
+  // One request at a time: when it finishes, the newest partial (if it changed) gets the next one.
+  const resetDraft = useCallback(() => {
+    const d = draftRef.current;
+    d.ctrl?.abort();
+    if (d.timer) clearTimeout(d.timer);
+    draftRef.current = emptyDraft();
+    setDraft("");
+  }, []);
+
+  const pumpDraft = useCallback(() => {
+    const d = draftRef.current;
+    const text = d.pending;
+    if (d.ctrl || d.timer || !text || norm(text) === norm(d.src)) return;
+    const wait = d.startedAt + DRAFT_MIN_GAP_MS - Date.now();
+    if (wait > 0) {
+      d.timer = setTimeout(() => {
+        d.timer = null;
+        if (draftRef.current === d) pumpDraft();
+      }, wait);
+      return;
+    }
+    const ctrl = new AbortController();
+    Object.assign(d, { src: text, out: "", done: false, ctrl, pending: null, startedAt: Date.now() });
+    // Keep showing the previous draft until the new one is at least as long, so the text doesn't flicker.
+    const show = (t: string, force = false) => {
+      if (force || t.length >= d.shown.length) {
+        d.shown = t;
+        setDraft(t);
+      }
+    };
+    streamTranslation(
+      { text, direction: "vi-en", context: contextFor(), notes: notesRef.current, partial: true },
+      (soFar) => {
+        if (draftRef.current !== d || d.ctrl !== ctrl) return;
+        d.out = soFar;
+        show(soFar);
+      },
+      ctrl.signal,
+    )
+      .then((out) => {
+        if (draftRef.current !== d || d.ctrl !== ctrl) return;
+        d.out = out;
+        d.done = true;
+        show(out, true);
+      })
+      .catch(() => {
+        /* aborted or failed: a draft is best-effort, the final translation reports errors */
+      })
+      .finally(() => {
+        if (draftRef.current !== d || d.ctrl !== ctrl) return;
+        d.ctrl = null;
+        pumpDraft();
+      });
+  }, []);
+
+  const requestDraft = useCallback(
+    (text: string) => {
+      draftRef.current.pending = text;
+      pumpDraft();
+    },
+    [pumpDraft],
   );
 
   // ---- audio out ---------------------------------------------------------
@@ -226,8 +338,21 @@ export function Translator() {
     (text: string, lang: SpokenLang) => {
       const id = nextId.current++;
       const who = lang === "vi" ? "them" : "me";
-      setTurns((ts) => [...ts, { id, who, source: text, translation: "", status: "translating" }]);
+      const d = draftRef.current;
+      // If the last finished draft was made from exactly this sentence, it *is* the translation.
+      const reuse = who === "them" && d.done && !!d.out && norm(d.src) === norm(text) ? d.out : null;
+      const carried = who === "them" && !reuse ? d.shown || undefined : undefined;
+      resetDraft();
       setHeard(null);
+      if (reuse) {
+        setTurns((ts) => [...ts, { id, who, source: text, translation: reuse, status: "done" }]);
+        if (readEnglishRef.current) speakEnglish(reuse);
+        return;
+      }
+      setTurns((ts) => [
+        ...ts,
+        { id, who, source: text, translation: "", status: "translating", draft: carried },
+      ]);
       translate(id, text, who === "them" ? "vi-en" : "en-vi")
         .then((out) => {
           if (!out) return;
@@ -236,16 +361,21 @@ export function Translator() {
         })
         .catch((err: Error) => updateTurn(id, { status: "error", error: err.message }));
     },
-    [translate, speakVietnamese, speakEnglish, updateTurn],
+    [translate, speakVietnamese, speakEnglish, updateTurn, resetDraft],
   );
 
   const handleFinalRef = useRef(handleFinal);
   handleFinalRef.current = handleFinal;
+  const requestDraftRef = useRef(requestDraft);
+  requestDraftRef.current = requestDraft;
 
   useEffect(() => {
     const l = new ScribeListener({
       onFinal: (text, lang) => handleFinalRef.current(text, lang),
-      onInterim: (text, lang) => setHeard(text ? { text, lang } : null),
+      onInterim: (text, lang) => {
+        setHeard(text ? { text, lang } : null);
+        if (text && lang !== "en" && !talkingRef.current) requestDraftRef.current(text);
+      },
       onError: (msg) => setError(msg),
       onActive: setMicMode,
     });
@@ -273,8 +403,9 @@ export function Translator() {
     if (!on) return;
     setError(null);
     interruptPlayback();
+    resetDraft();
     setTalking(true);
-  }, [on, interruptPlayback]);
+  }, [on, interruptPlayback, resetDraft]);
   const stopTalking = useCallback(() => setTalking(false), []);
 
   useEffect(() => {
@@ -304,6 +435,8 @@ export function Translator() {
     setError(null);
     if (!next) {
       interruptPlayback();
+      resetDraft();
+      setHeard(null);
       setTalking(false);
     }
     setOn(next);
@@ -440,6 +573,8 @@ export function Translator() {
               >
                 {t.translation || "…"}
               </button>
+            ) : t.status === "translating" && t.draft && t.translation.length < t.draft.length ? (
+              <p className="main draft">{t.draft}</p>
             ) : (
               <p className="main">{t.translation || "…"}</p>
             )}
@@ -451,6 +586,7 @@ export function Translator() {
             <div className="who">
               {heard.lang === "en" ? "You" : heard.lang === "vi" ? "Them" : "…"} · hearing
             </div>
+            {heard.lang !== "en" && draft && !talking && <p className="main draft">{draft}</p>}
             <p className="source">{heard.text}</p>
           </article>
         )}

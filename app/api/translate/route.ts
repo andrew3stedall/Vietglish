@@ -16,6 +16,8 @@ type Body = {
   direction?: Direction;
   context?: ContextLine[];
   notes?: string;
+  /** The speaker hasn't finished; translate the fragment without completing it. */
+  partial?: boolean;
 };
 
 export async function POST(req: Request) {
@@ -39,10 +41,13 @@ export async function POST(req: Request) {
     messages: [
       {
         role: "user",
-        content: buildUserMessage(text, direction, context, body.notes ?? ""),
+        content: buildUserMessage(text, direction, context, body.notes ?? "", body.partial === true),
       },
     ],
   });
+
+  // Drafts are superseded often; stop generating (and billing) as soon as the browser gives up on one.
+  req.signal.addEventListener("abort", () => stream.abort());
 
   const events = stream[Symbol.asyncIterator]();
 
@@ -51,6 +56,7 @@ export async function POST(req: Request) {
   try {
     first = await events.next();
   } catch (err) {
+    if (req.signal.aborted) return new Response(null, { status: 499 });
     return errorResponse(err);
   }
 
@@ -72,6 +78,7 @@ export async function POST(req: Request) {
         }
         controller.close();
       } catch (err) {
+        if (req.signal.aborted) return;
         console.error("translate stream error", err);
         controller.error(err);
       }

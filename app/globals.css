@@ -208,6 +208,20 @@ kbd {
   color: var(--muted);
   font-size: 0.9rem;
 }
+.turn.live:has(.main) {
+  opacity: 0.9;
+}
+.main.draft {
+  color: var(--muted);
+}
+.turn.live .main.draft {
+  color: var(--text);
+}
+.turn.live .main + .source {
+  margin-top: 4px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
 .turn.live .source {
   margin: 0;
   font-size: 1.05rem;

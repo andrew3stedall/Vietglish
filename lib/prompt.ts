@@ -17,6 +17,7 @@ export function buildUserMessage(
   direction: Direction,
   context: ContextLine[],
   notes: string,
+  partial = false,
 ): string {
   const parts: string[] = [];
   if (notes.trim()) {
@@ -32,8 +33,11 @@ export function buildUserMessage(
       .join("\n");
     parts.push(`<conversation_so_far>\n${lines}\n</conversation_so_far>`);
   }
-  const label =
-    direction === "vi-en"
+  const label = partial
+    ? direction === "vi-en"
+      ? "They are still speaking, so this Vietnamese utterance may stop mid-sentence. Translate what has been said so far into English, without guessing how it ends"
+      : "I am still speaking, so this English utterance may stop mid-sentence. Translate what has been said so far into Vietnamese, without guessing how it ends"
+    : direction === "vi-en"
       ? "Translate this Vietnamese utterance (them) into English"
       : "Translate this English utterance (me) into Vietnamese";
   parts.push(`${label}:\n<utterance>\n${text}\n</utterance>`);

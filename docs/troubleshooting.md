@@ -14,6 +14,7 @@ Most problems show up as a red banner at the top of the conversation. Find the m
 | "ElevenLabs voices request failed (401)…" | Bad key, or the key lacks the **Voices** read permission. | Check the key's permissions in ElevenLabs → Developers → API keys. |
 | "ElevenLabs refused the speech-to-text token…" | The key lacks the **Speech to Text** permission. | Edit the key's permissions, or create a new key with all three permissions. |
 | "Loading voices…" never changes | `/api/voices` failed, and a banner should say why. | Open http://localhost:3000/api/voices to see the raw error. |
+| "Loading voices…" never changes on a phone or another computer, with no banner, and switches do nothing | `next dev` blocks its scripts for hosts it doesn't trust, so the page never starts. | `*.ts.net` (Tailscale) and private LAN addresses are allowed in `next.config.ts`. For any other hostname, set `DEV_ORIGINS=thathost` in `.env.local`, then restart `npm run dev`. |
 
 ## Microphone and listening
 
