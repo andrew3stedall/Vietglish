@@ -339,3 +339,118 @@ kbd {
 .spk-3 { --spk: #e5989b; }
 .spk-4 { --spk: #cdb4db; }
 .spk-5 { --spk: #e9c46a; }
+
+/* ---- saved voices ---------------------------------------------------- */
+.people {
+  flex-basis: 100%;
+}
+.people summary {
+  cursor: pointer;
+}
+.people ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.people li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.people small {
+  color: var(--muted);
+}
+.forget {
+  border: 1px solid var(--line);
+  background: none;
+  color: var(--danger);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+/* ---- speaker dialog -------------------------------------------------- */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.45);
+}
+.dialog {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px;
+}
+.dialog-title {
+  margin: 0 0 4px;
+  font-size: 1.15rem;
+}
+.dialog-desc {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.field input {
+  font: inherit;
+  font-size: 1rem;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.remember label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 0.95rem;
+}
+.dialog-err {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+.dialog-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dialog-actions .spacer {
+  flex: 1;
+}
+.dialog-actions .secondary {
+  font: inherit;
+  background: none;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+}

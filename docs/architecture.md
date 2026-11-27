@@ -51,6 +51,9 @@ The only connection that goes from the browser straight to a cloud service is th
 | `app/api/tts/route.ts` | Server | Streams speech from ElevenLabs in the chosen voice. |
 | `app/api/voices/route.ts` | Server | Lists your ElevenLabs voices. |
 | `app/api/scribe-token/route.ts` | Server | Creates a single-use speech-to-text token. |
+| `app/people.tsx` | Browser | The speaker dialog (name, notes, remember voice) and the saved-voices list. |
+| `lib/voiceprints.ts` | Server | Speaker embeddings with sherpa-onnx, per-speaker accumulation, matching, and the `data/voiceprints.json` store. |
+| `app/api/voiceprints/…` | Server | `identify` (POST audio), list and save people (GET/POST), rename or forget (`[id]` PATCH/DELETE). |
 
 ## One turn, end to end
 
@@ -210,6 +213,19 @@ Interrupting (pressing the talk button, replaying a line, or turning Translate m
 
 If the `<audio>` element fails, it can't read the server's error message, so the app fetches the same URL once more to get the JSON error and shows it in the banner.
 
+## Voice recognition
+
+Scribe's speaker labels only last for one connection, so recognising people across sessions happens on your computer:
+
+1. `Session` keeps the last 120 s of audio it sent. Scribe's word timestamps count seconds of audio received, so each speaker run's `start`/`end` cuts its audio straight out of that buffer (±0.1 s). It arrives in `onFinal` as `meta.audio`.
+2. The browser POSTs each clip to `/api/voiceprints/identify?key=<page>:<session>:<speaker>`. The server turns it into a 192-dimension voiceprint with the 3D-Speaker CAM++ model (zh+en, 16 kHz) through `sherpa-onnx-node`, about 25 ms per clip. Clips under 0.5 s are skipped.
+3. Voiceprints for a key are averaged, weighted by seconds. From 2 s onwards the average is compared with every saved person by cosine similarity. It's a match at ≥ 0.6 (`VOICEPRINT_THRESHOLD`) if it also beats the runner-up by 0.08. People the user rejected for that speaker are excluded.
+4. Saving a person stores the averaged voiceprint. Saving again folds new audio in, with the old voiceprint's weight capped at 60 s so it can still adapt.
+
+Testing with synthesised Vietnamese from four ElevenLabs voices: 2.7 s clips from the same voice scored 0.70–0.80 against a 5 s enrolment, and different voices at most 0.62. 1.3 s clips were unreliable (0.47–0.68). WeSpeaker ResNet34 (VoxCeleb) was also tried and mixed up two male voices, so it wasn't used. Real voices in a noisy room will score lower, and the threshold may need tuning.
+
+The model is downloaded on first use from the sherpa-onnx GitHub releases. `sherpa-onnx-node` is a native addon with prebuilt binaries for Linux, macOS and Windows; it is listed in `serverExternalPackages` so Next.js loads it from `node_modules` instead of bundling it.
+
 ## Data and privacy
 
 | Data | Where it goes | Kept? |
@@ -220,5 +236,7 @@ If the `<audio>` element fails, it can't read the server's error message, so the
 | Your Vietnamese lines | Browser → local server → ElevenLabs TTS | Subject to ElevenLabs' policies |
 | Conversation on screen | Browser memory only | Gone on reload |
 | Settings (voice, note, switches) | Browser `localStorage` | Until you clear site data |
+| Speaker audio clips (their side, while diarizing) | Browser → local server only, for voice recognition | Not stored. Only an averaged voiceprint is kept in server memory for up to 3 hours. |
+| Voiceprints of people you chose to remember | `data/voiceprints.json` on the server's disk (mode 600) | Until you Forget them or delete the file |
 
 The server runs on your computer, but `next dev` listens on every network interface by default, so other devices on the same network can open it. Anyone who can reach it can spend your API credit, so only run it on networks you trust. To limit it to this computer, start it with `npm run dev -- -H 127.0.0.1`.

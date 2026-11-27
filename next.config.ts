@@ -11,6 +11,8 @@ const extra = (process.env.DEV_ORIGINS ?? "")
   .filter(Boolean);
 
 const nextConfig: NextConfig = {
+  // Native addon for on-device voice recognition (lib/voiceprints.ts); load it from node_modules as is.
+  serverExternalPackages: ["sherpa-onnx-node"],
   allowedDevOrigins: ["**.ts.net", "10.**", "192.168.**", "172.**", "*.local", ...extra],
 };
 
