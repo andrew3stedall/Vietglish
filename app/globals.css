@@ -321,3 +321,21 @@ kbd {
     font-size: 1.15rem;
   }
 }
+
+.speaker {
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  border: 0;
+  border-radius: 999px;
+  padding: 1px 8px;
+  cursor: pointer;
+  color: #111;
+  background: var(--spk, #bbb);
+}
+.spk-0 { --spk: #f4a261; }
+.spk-1 { --spk: #7fc8a9; }
+.spk-2 { --spk: #8ab4f8; }
+.spk-3 { --spk: #e5989b; }
+.spk-4 { --spk: #cdb4db; }
+.spk-5 { --spk: #e9c46a; }

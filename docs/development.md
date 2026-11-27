@@ -109,8 +109,9 @@ Some ElevenLabs behavior isn't fully documented. The code makes these assumption
 
 | Assumption | Where | If it's wrong |
 | --- | --- | --- |
-| Scribe supports Vietnamese with `language_code=vi`. The docs say "90+ languages" without naming it. | `lib/scribe.ts` | Vietnamese transcription fails or is poor. Try `scribe_v2_realtime`, or ask ElevenLabs. |
-| In auto mode, `committed_transcript_with_timestamps` carries the detected `language_code` when `include_language_detection` and `include_timestamps` are on. | `Session.onMessage` | Hands-free falls back to checking for Vietnamese letters, which still works for most sentences. |
+| ✅ Verified 2026-11-28 with synthesised speech: Scribe transcribes Vietnamese well with `language_code=vi`, tone marks included. | `lib/scribe.ts` | — |
+| ✅ Verified 2026-11-28: in auto mode, `committed_transcript_with_timestamps` carries `language_code` (e.g. `"vi"`). It has no `segment_index` and arrives after its `committed_transcript` and `diarized_transcript`. | `Session.onMessage` | Hands-free falls back to checking for Vietnamese letters. |
+| ✅ Verified 2026-11-28: `diarize=true` on `scribe_v3_live` labels words `speaker_0`, `speaker_1`… in `diarized_transcript`, about 0.1 s after the commit. Partial transcripts carried no speaker ids. A socket fed silence stays open for 30 s+ and keeps its labels; one fed nothing closes after ~15 s. | `Session`, `ScribeListener.set` | Bubbles show plain "Them", or parked sessions reconnect and renumber speakers. |
 | Sending a final chunk with `commit: true` flushes the last sentence when the button is released, even with `commit_strategy=vad`. | `Session.commitAndClose` | The last few words of a held-button turn are lost. The session closes after 2.5 s either way. |
 | `eleven_v4` works on the `/stream` text-to-speech endpoint. This one is documented. | `app/api/tts/route.ts` | — |
 | `eleven_v4_turbo` works on the same endpoint. Not documented. | Only if you set it | You'll get a 502 with ElevenLabs' message. Switch back. |

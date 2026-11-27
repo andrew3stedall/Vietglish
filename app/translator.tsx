@@ -10,7 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@ui-sdk/react/select";
-import { ScribeListener, micSupported, type Mode, type SpokenLang } from "@/lib/scribe";
+import { ScribeListener, micSupported, type FinalMeta, type Mode, type SpokenLang } from "@/lib/scribe";
 import type { ContextLine, Direction } from "@/lib/prompt";
 
 type Turn = {
@@ -22,7 +22,12 @@ type Turn = {
   error?: string;
   /** Live draft carried over from while they were speaking, shown until the final translation catches up. */
   draft?: string;
+  /** Which of them said it: `${session}:${scribe speaker id}`. */
+  speaker?: string;
 };
+
+type Speaker = { n: number; name?: string };
+const SPEAKER_COLORS = 6;
 
 type DraftState = {
   src: string; // text the current/last draft was made from
@@ -108,6 +113,7 @@ export function Translator() {
   const [micMode, setMicMode] = useState<Mode | null>(null);
   const [heard, setHeard] = useState<{ text: string; lang: SpokenLang | null } | null>(null);
   const [draft, setDraft] = useState("");
+  const [speakers, setSpeakers] = useState<Record<string, Speaker>>({});
   const [turns, setTurns] = useState<Turn[]>([]);
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voiceId, setVoiceId] = useState<string | null>(null);
@@ -130,12 +136,15 @@ export function Translator() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const draftRef = useRef<DraftState>(emptyDraft());
   const talkingRef = useRef(false);
+  const speakersRef = useRef<Record<string, Speaker>>({});
+  const aliasRef = useRef<Record<string, string>>({}); // merged speaker keys -> surviving key
 
   turnsRef.current = turns;
   voiceIdRef.current = voiceId;
   notesRef.current = notes;
   readEnglishRef.current = readEnglish;
   talkingRef.current = talking;
+  speakersRef.current = speakers;
 
   // ---- setup -------------------------------------------------------------
   useEffect(() => {
@@ -172,11 +181,62 @@ export function Translator() {
     setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, ...patch } : t)));
   }, []);
 
+  // ---- speakers ----------------------------------------------------------
+  const resolveSpeaker = (key: string) => {
+    let k = key;
+    for (let i = 0; i < 10 && aliasRef.current[k]; i++) k = aliasRef.current[k];
+    return k;
+  };
+  const speakerLabel = (key?: string) => {
+    if (!key) return undefined;
+    const sp = speakersRef.current[resolveSpeaker(key)];
+    return sp ? sp.name || `Speaker ${sp.n}` : undefined;
+  };
+
+  /** Give a new speaker the next number. Synchronous so a split commit numbers its runs in order. */
+  const registerSpeaker = (key: string) => {
+    const k = resolveSpeaker(key);
+    if (speakersRef.current[k]) return k;
+    const n = Object.keys(speakersRef.current).length + 1;
+    speakersRef.current = { ...speakersRef.current, [k]: { n } };
+    setSpeakers(speakersRef.current);
+    return k;
+  };
+
+  const mergeSpeakers = useCallback((session: number, from: string, to: string) => {
+    const a = `${session}:${from}`;
+    const b = `${session}:${to}`;
+    if (a === b) return;
+    aliasRef.current[a] = b;
+    const all = { ...speakersRef.current };
+    if (all[a] && !all[b]) all[b] = all[a];
+    else if (all[a]?.name && !all[b]?.name) all[b] = { ...all[b], name: all[a].name };
+    delete all[a];
+    speakersRef.current = all;
+    setSpeakers(all);
+    setTurns((ts) => ts.map((t) => (t.speaker === a ? { ...t, speaker: b } : t)));
+  }, []);
+
+  const renameSpeaker = (key: string) => {
+    const k = resolveSpeaker(key);
+    const sp = speakersRef.current[k];
+    if (!sp) return;
+    const name = window.prompt(`Name for Speaker ${sp.n}`, sp.name ?? "");
+    if (name === null) return;
+    speakersRef.current = { ...speakersRef.current, [k]: { ...sp, name: name.trim() || undefined } };
+    setSpeakers(speakersRef.current);
+  };
+
   const contextFor = (excludeId?: number): ContextLine[] =>
     turnsRef.current
       .filter((t) => t.id !== excludeId && t.status === "done" && t.translation)
       .slice(-8)
-      .map(({ who, source, translation }) => ({ who, source, translation }));
+      .map(({ who, source, translation, speaker }) => ({
+        who,
+        source,
+        translation,
+        speaker: speakerLabel(speaker),
+      }));
 
   const translate = useCallback(
     async (id: number, text: string, direction: Direction): Promise<string> => {
@@ -335,27 +395,32 @@ export function Translator() {
 
   // ---- speech in ---------------------------------------------------------
   const handleFinal = useCallback(
-    (text: string, lang: SpokenLang) => {
+    (text: string, lang: SpokenLang, meta: FinalMeta) => {
       const id = nextId.current++;
       const who = lang === "vi" ? "them" : "me";
+      const speaker =
+        who === "them" && meta.speaker ? registerSpeaker(`${meta.session}:${meta.speaker}`) : undefined;
       const d = draftRef.current;
       // If the last finished draft was made from exactly this sentence, it *is* the translation.
       const reuse = who === "them" && d.done && !!d.out && norm(d.src) === norm(text) ? d.out : null;
-      const carried = who === "them" && !reuse ? d.shown || undefined : undefined;
+      // Otherwise show the draft meanwhile, but only if it doesn't run past this sentence
+      // (a commit split between speakers would otherwise show the next person's words here).
+      const carried =
+        who === "them" && !reuse && d.shown && norm(text).startsWith(norm(d.src)) ? d.shown : undefined;
       resetDraft();
       setHeard(null);
       if (reuse) {
-        setTurns((ts) => [...ts, { id, who, source: text, translation: reuse, status: "done" }]);
+        setTurns((ts) => [...ts, { id, who, source: text, translation: reuse, status: "done", speaker }]);
         if (readEnglishRef.current) speakEnglish(reuse);
         return;
       }
       setTurns((ts) => [
         ...ts,
-        { id, who, source: text, translation: "", status: "translating", draft: carried },
+        { id, who, source: text, translation: "", status: "translating", draft: carried, speaker },
       ]);
       translate(id, text, who === "them" ? "vi-en" : "en-vi")
         .then((out) => {
-          if (!out) return;
+          if (!out || !turnsRef.current.some((t) => t.id === id)) return;
           if (who === "me") speakVietnamese(out);
           else if (readEnglishRef.current) speakEnglish(out);
         })
@@ -368,10 +433,13 @@ export function Translator() {
   handleFinalRef.current = handleFinal;
   const requestDraftRef = useRef(requestDraft);
   requestDraftRef.current = requestDraft;
+  const mergeSpeakersRef = useRef(mergeSpeakers);
+  mergeSpeakersRef.current = mergeSpeakers;
 
   useEffect(() => {
     const l = new ScribeListener({
-      onFinal: (text, lang) => handleFinalRef.current(text, lang),
+      onFinal: (text, lang, meta) => handleFinalRef.current(text, lang, meta),
+      onSpeakersMerged: (session, from, to) => mergeSpeakersRef.current(session, from, to),
       onInterim: (text, lang) => {
         setHeard(text ? { text, lang } : null);
         if (text && lang !== "en" && !talkingRef.current) requestDraftRef.current(text);
@@ -557,7 +625,22 @@ export function Translator() {
         )}
         {turns.map((t) => (
           <article key={t.id} className={`turn ${t.who}`}>
-            <div className="who">{t.who === "them" ? "Them" : "You"}</div>
+            <div className="who">
+              {t.who === "me" ? (
+                "You"
+              ) : t.speaker && speakers[resolveSpeaker(t.speaker)] ? (
+                <button
+                  type="button"
+                  className={`speaker spk-${(speakers[resolveSpeaker(t.speaker)].n - 1) % SPEAKER_COLORS}`}
+                  title="Tap to name this person"
+                  onClick={() => renameSpeaker(t.speaker!)}
+                >
+                  {speakerLabel(t.speaker)}
+                </button>
+              ) : (
+                "Them"
+              )}
+            </div>
             {t.status === "error" ? (
               <p className="main err">{t.error}</p>
             ) : t.who === "me" ? (

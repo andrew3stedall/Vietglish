@@ -18,7 +18,8 @@ All configuration is done with environment variables in `.env.local` at the proj
 | `ELEVENLABS_VOICE_ID` | none | Voice to select the first time the app opens, and the fallback for `/api/tts` if no voice is passed. After you pick a voice in the app, the browser's saved choice wins. |
 | `ANTHROPIC_MODEL` | `claude-opus-5-5` | Claude model used for translation. See [Choosing a Claude model](#choosing-a-claude-model). |
 | `ANTHROPIC_EFFORT` | `low` | How much Claude thinks before answering: `low`, `medium` or `high`. Higher is slower and costs more. `low` is plenty for one sentence. |
-| `ELEVENLABS_STT_MODEL` | `scribe_v3_live` | Realtime speech-to-text model. `scribe_v2_realtime` is the previous one. |
+| `ELEVENLABS_STT_MODEL` | `scribe_v3_live` | Realtime speech-to-text model. `scribe_v2_realtime` is the previous one, and has no speaker labels. |
+| `ELEVENLABS_DIARIZE` | on | Set to `off` to turn off speaker labels (Speaker 1, Speaker 2…) on their side. |
 | `ELEVENLABS_MODEL` | `eleven_v4` | Text-to-speech model for your voice. See [Choosing a voice model](#choosing-a-voice-model). |
 
 ## Choosing a Claude model

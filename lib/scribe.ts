@@ -7,21 +7,41 @@
 //   "auto" - hands-free: Scribe detects the language of each sentence
 // Switching mode finishes the old session (its last sentence still comes through) and
 // opens a new one. Audio captured while the new socket connects is queued, not lost.
+//
+// Exception: the session listening to *them* ("vi" or "auto") is parked rather than closed
+// while you hold the talk button or while the voice plays. A parked session is fed silence
+// (Scribe drops a socket after ~15 s with no audio at all) so it stays connected, and its
+// speaker labels (speaker_0, speaker_1...) keep meaning the same people across your replies.
+//
+// Their sessions run with diarize=true. Scribe then sends a diarized_transcript (words with
+// speaker_id) for every commit. A commit can hold several people talking back to back, so it
+// is split into one final per speaker run.
 
 export type Mode = "vi" | "en" | "auto";
 export type SpokenLang = "vi" | "en";
 
+export type FinalMeta = {
+  /** Unique per WebSocket session; speaker ids only mean something within one session. */
+  session: number;
+  /** Scribe's speaker id (e.g. "speaker_1"), or null if unknown. */
+  speaker: string | null;
+};
+
 type Handlers = {
-  onFinal: (text: string, lang: SpokenLang) => void;
+  onFinal: (text: string, lang: SpokenLang, meta: FinalMeta) => void;
   onInterim: (text: string, lang: SpokenLang | null) => void;
   onError: (message: string) => void;
   onActive: (mode: Mode | null) => void;
+  /** Scribe decided two speaker ids are the same person. */
+  onSpeakersMerged?: (session: number, from: string, to: string) => void;
 };
 
 const SAMPLE_RATE = 16000;
 const CHUNK_SAMPLES = 1600; // 100 ms
 const MAX_QUEUED_CHUNKS = 150; // 15 s of audio while a socket connects
 const WS_URL = "wss://api.elevenlabs.io/v1/speech-to-text/realtime";
+// How long to hold a commit waiting for its speaker labels before giving up on them.
+const DIARIZE_WAIT_MS = 1200;
 
 // Runs on the audio thread: downmixes to mono, resamples to 16 kHz and posts 100 ms Int16 chunks.
 const WORKLET = `
@@ -96,7 +116,35 @@ function clean(text: string | undefined) {
   return t;
 }
 
-type Token = { token: string; model: string; at: number };
+type Token = { token: string; model: string; diarize?: boolean; at: number };
+
+type Word = { text?: string; type?: string; speaker_id?: string | null };
+type Run = { speaker: string | null; words: string[] };
+
+/** Groups words into consecutive same-speaker runs; a lone word inside a sentence sticks to its neighbour. */
+function speakerRuns(words: Word[]): { speaker: string | null; text: string }[] {
+  const runs: Run[] = [];
+  for (const w of words) {
+    if (w.type && w.type !== "word") continue;
+    const t = (w.text ?? "").trim();
+    if (!t) continue;
+    const spk = w.speaker_id ?? null;
+    const last = runs[runs.length - 1];
+    if (last && (last.speaker === spk || spk === null)) last.words.push(t);
+    else runs.push({ speaker: spk, words: [t] });
+  }
+  // Absorb one-word blips mid-sentence (diarization jitter at boundaries).
+  const out: Run[] = [];
+  for (const r of runs) {
+    const prev = out[out.length - 1];
+    const prevOpen = prev && !/[.?!…]$/.test(prev.words[prev.words.length - 1]);
+    if (prev && (prev.speaker === r.speaker || (r.words.length === 1 && prevOpen))) prev.words.push(...r.words);
+    else out.push({ ...r, words: [...r.words] });
+  }
+  return out.map((r) => ({ speaker: r.speaker, text: r.words.join(" ") }));
+}
+
+let sessionCounter = 0;
 
 class TokenPool {
   private spare: Promise<Token> | null = null;
@@ -128,17 +176,33 @@ class TokenPool {
     const res = await fetch("/api/scribe-token", { cache: "no-store" });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.token) throw new Error(data.error ?? `Token request failed (HTTP ${res.status})`);
-    return { token: data.token, model: data.model, at: Date.now() };
+    return { token: data.token, model: data.model, diarize: data.diarize, at: Date.now() };
   }
 }
 
+type Pending = {
+  text?: string; // cleaned commit text, once known
+  code?: string | null; // Scribe's language tag (auto mode)
+  needsLang: boolean; // auto mode: wait for committed_transcript_with_timestamps
+  words?: Word[]; // from diarized_transcript
+  timer?: ReturnType<typeof setTimeout>;
+};
+
 class Session {
+  readonly id = ++sessionCounter;
+  /** Parked: fed silence, errors suppressed. */
+  quiet = false;
   private ws: WebSocket | null = null;
   private queue: string[] = [];
   private open = false;
   private finishing = false;
   private closed = false;
   private sentAudio = false;
+  private diarize = false;
+  private dead = false;
+  private pending = new Map<number, Pending>();
+  private nextSegment = 0;
+  private lastSegment = -1;
 
   constructor(
     readonly mode: Mode,
@@ -169,6 +233,9 @@ class Session {
       audio_format: `pcm_${SAMPLE_RATE}`,
       commit_strategy: "vad",
     });
+    // Speaker labels for their side. Only scribe_v3_live supports it; other models reject the socket.
+    this.diarize = this.mode !== "en" && tok.diarize !== false && tok.model.startsWith("scribe_v3");
+    if (this.diarize) q.set("diarize", "true");
     if (this.mode === "auto") {
       q.set("include_language_detection", "true");
       q.set("include_timestamps", "true");
@@ -189,7 +256,7 @@ class Session {
       /* onclose follows */
     };
     ws.onclose = (ev) => {
-      if (!this.finishing && !this.closed && ev.code !== 1000) {
+      if (!this.finishing && !this.closed && !this.quiet && ev.code !== 1000) {
         this.h.onError(`Speech-to-text connection closed (${ev.code}${ev.reason ? `: ${ev.reason}` : ""}).`);
       }
       this.die();
@@ -198,7 +265,16 @@ class Session {
 
   private onMessage(raw: unknown) {
     if (typeof raw !== "string") return;
-    let msg: { message_type?: string; text?: string; language_code?: string | null; error?: string };
+    let msg: {
+      message_type?: string;
+      text?: string;
+      language_code?: string | null;
+      error?: string;
+      segment_index?: number;
+      words?: Word[];
+      from_speaker_id?: string;
+      to_speaker_id?: string;
+    };
     try {
       msg = JSON.parse(raw);
     } catch {
@@ -208,16 +284,31 @@ class Session {
     if (type === "partial_transcript") {
       const t = (msg.text ?? "").trim();
       this.h.onInterim(t, t ? this.lang(t, msg.language_code) : null);
-    } else if (type === "committed_transcript" && this.mode !== "auto") {
-      const t = clean(msg.text);
+    } else if (type === "committed_transcript") {
+      const seg = msg.segment_index ?? this.nextSegment;
+      this.nextSegment = seg + 1;
+      this.lastSegment = seg;
+      const p = this.slot(seg);
+      p.text = clean(msg.text);
+      p.needsLang = this.mode === "auto";
       this.h.onInterim("", null);
-      if (t) this.h.onFinal(t, this.lang(t));
-      if (this.finishing) this.close();
+      this.tryEmit(seg);
     } else if (type === "committed_transcript_with_timestamps" && this.mode === "auto") {
-      const t = clean(msg.text);
-      this.h.onInterim("", null);
-      if (t) this.h.onFinal(t, this.lang(t, msg.language_code));
-      if (this.finishing) this.close();
+      // Carries the language tag; it has no segment_index, and arrives after its committed_transcript.
+      const seg = msg.segment_index ?? this.lastSegment;
+      const p = this.slot(seg);
+      p.text = clean(msg.text);
+      p.code = msg.language_code;
+      p.needsLang = false;
+      this.tryEmit(seg);
+    } else if (type === "diarized_transcript") {
+      if (typeof msg.segment_index !== "number") return;
+      this.slot(msg.segment_index).words = msg.words ?? [];
+      this.tryEmit(msg.segment_index);
+    } else if (type === "speakers_merged") {
+      if (msg.from_speaker_id && msg.to_speaker_id) {
+        this.h.onSpeakersMerged?.(this.id, msg.from_speaker_id, msg.to_speaker_id);
+      }
     } else if (
       type === "insufficient_audio_activity" ||
       type === "commit_throttled" ||
@@ -227,6 +318,53 @@ class Session {
       if (this.finishing && type === "insufficient_audio_activity") this.close();
     } else if (type && (msg.error || type.endsWith("error") || type.endsWith("exceeded"))) {
       this.h.onError(`Speech-to-text: ${msg.error ?? type}`);
+    }
+  }
+
+  private slot(seg: number): Pending {
+    let p = this.pending.get(seg);
+    if (!p) this.pending.set(seg, (p = { needsLang: false }));
+    return p;
+  }
+
+  /** Emit a commit once its text (and language, and speakers if diarizing) are in, or the wait runs out. */
+  private tryEmit(seg: number, force = false) {
+    const p = this.pending.get(seg);
+    if (!p || p.text === undefined) return;
+    if (!force && p.needsLang) return;
+    if (!force && this.diarize && !p.words) {
+      p.timer ??= setTimeout(() => this.tryEmit(seg, true), DIARIZE_WAIT_MS);
+      return;
+    }
+    if (p.timer) clearTimeout(p.timer);
+    this.pending.delete(seg);
+    this.emit(p);
+    if (this.finishing && !this.pending.size) this.close();
+  }
+
+  private emit(p: Pending) {
+    const text = p.text;
+    if (!text) return;
+    const runs = p.words?.length ? speakerRuns(p.words) : [];
+    if (runs.length <= 1) {
+      this.h.onFinal(text, this.lang(text, p.code), { session: this.id, speaker: runs[0]?.speaker ?? null });
+      return;
+    }
+    for (const r of runs) {
+      const t = clean(r.text);
+      if (!t) continue;
+      // With several people in one commit, Scribe's single language tag can't cover all of them.
+      const lang = this.mode === "auto" ? pickLang(null, t) : this.mode;
+      this.h.onFinal(t, lang, { session: this.id, speaker: r.speaker });
+    }
+  }
+
+  private flushPending() {
+    for (const seg of [...this.pending.keys()].sort((a, b) => a - b)) {
+      const p = this.pending.get(seg)!;
+      if (p.timer) clearTimeout(p.timer);
+      this.pending.delete(seg);
+      this.emit(p);
     }
   }
 
@@ -240,6 +378,10 @@ class Session {
       }),
     );
     this.sentAudio = true;
+  }
+
+  get alive() {
+    return !this.finishing && !this.closed;
   }
 
   send(audio: string) {
@@ -276,14 +418,23 @@ class Session {
   }
 
   private die() {
+    const first = !this.dead;
+    this.dead = true;
     this.closed = true;
+    if (!first) return;
+    this.flushPending();
     this.onDead(this);
   }
 }
 
+const SILENCE_CHUNK = toBase64(new Int16Array(CHUNK_SAMPLES).buffer);
+
 export class ScribeListener {
   private tokens = new TokenPool();
+  /** The session the mic feeds. */
   private session: Session | null = null;
+  /** Their session, kept connected on silence while you talk or the voice plays. */
+  private parked: Session | null = null;
   private desired: Mode | null = null;
   private ctx: AudioContext | null = null;
   private stream: MediaStream | null = null;
@@ -300,10 +451,29 @@ export class ScribeListener {
     if (this.session?.mode === mode) return;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
-    this.session?.finish();
+    const prev = this.session;
     this.session = null;
+    if (prev && prev.mode !== "en" && prev.alive) {
+      // Their session: park it (silence keeps it connected and its speaker labels stable).
+      if (this.parked !== prev) this.parked?.finish();
+      prev.quiet = true;
+      this.parked = prev;
+    } else {
+      prev?.finish();
+    }
     this.h.onActive(null);
     if (!mode) return;
+    if (mode !== "en" && this.parked) {
+      const p = this.parked;
+      this.parked = null;
+      if (p.mode === mode && p.alive) {
+        p.quiet = false;
+        this.session = p;
+        this.h.onActive(mode);
+        return;
+      }
+      p.finish();
+    }
     this.tokens.prefetch();
     void this.ensureMic().then(
       () => {
@@ -324,6 +494,8 @@ export class ScribeListener {
   /** Turn the mic off completely (translate mode off). */
   release() {
     this.set(null);
+    this.parked?.finish();
+    this.parked = null;
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
     void this.ctx?.close();
@@ -334,6 +506,7 @@ export class ScribeListener {
 
   private startSession(mode: Mode) {
     const s = new Session(mode, this.tokens, this.h, (dead) => {
+      if (this.parked === dead) this.parked = null; // reconnect fresh when it's needed again
       if (this.session !== dead) return;
       // The current session dropped on its own: reconnect with backoff.
       this.session = null;
@@ -369,7 +542,10 @@ export class ScribeListener {
       }
       const src = ctx.createMediaStreamSource(stream);
       const node = new AudioWorkletNode(ctx, "pcm-chunker");
-      node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => this.session?.send(toBase64(e.data));
+      node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
+        this.session?.send(toBase64(e.data));
+        this.parked?.send(SILENCE_CHUNK);
+      };
       src.connect(node);
       // Some browsers only run nodes that reach the output. The node writes nothing, so this is silent.
       node.connect(ctx.destination);
