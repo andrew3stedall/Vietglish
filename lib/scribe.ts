@@ -207,7 +207,7 @@ class Session {
     const type = msg.message_type;
     if (type === "partial_transcript") {
       const t = (msg.text ?? "").trim();
-      this.h.onInterim(t, t ? this.lang(t) : null);
+      this.h.onInterim(t, t ? this.lang(t, msg.language_code) : null);
     } else if (type === "committed_transcript" && this.mode !== "auto") {
       const t = clean(msg.text);
       this.h.onInterim("", null);
