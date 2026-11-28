@@ -14,6 +14,7 @@ Notes for changing the code.
 │   │   └── voices/route.ts         list your voices
 │   ├── [lang]/page.tsx             one screen per language: /vietglish, /hinglish…
 │   ├── globals.css                 all styles (light + dark)
+│   ├── demo.ts                     canned screen states for ?demo= (dev only)
 │   ├── language-menu.tsx           screen name in the header; switches language
 │   ├── layout.tsx                  page shell, stylesheet imports
 │   ├── page.tsx                    home page: the Vietglish screen
@@ -53,6 +54,24 @@ Notes for changing the code.
 | `class-variance-authority`, `clsx`, `tailwind-merge`, `lucide-react` | What shadcn/ui components are built from: variants, class merging and icons |
 
 There is no ElevenLabs package. The server calls its REST API with `fetch`, and the browser uses the built-in `WebSocket` for Scribe. ElevenLabs' official SDKs don't expose all the realtime options the app needs, such as language detection in hands-free mode, so calling the API directly gives full control. The trade-off is that changes to ElevenLabs' API need hand edits here.
+
+## Seeing every screen state
+
+The voice states need a microphone and a live conversation, so the dev server can fill a screen with canned data instead: add `?demo=<state>` to any language screen, for example http://localhost:3000/hinglish?demo=listening. It needs no API keys, doesn't open the mic, and only works under `npm run dev`.
+
+| State | Shows |
+| --- | --- |
+| `idle` | Translate mode off, nothing said yet |
+| `listening` | Hands-free, them mid-sentence with a live draft |
+| `recognising` | A saved person recognised by voice, plus a new voice not yet named |
+| `translating` | Their sentence and your reply both still translating |
+| `talking` | Holding the talk button |
+| `speaking` | Your reply playing aloud |
+| `error` | A failed translation and the error banner |
+| `people` | The People dialog for a recognised person |
+| `people-new` | The People dialog for a voice heard too briefly to save |
+
+The data is in [`app/demo.ts`](../app/demo.ts). [UX references](research/ux-references.md) lists the apps used as a yardstick in design reviews.
 
 ## Conventions
 

@@ -171,6 +171,8 @@ export function Translator({ slug }: { slug: string }) {
   const meKeysRef = useRef<Record<string, boolean>>({});
   // Finished sentences are added in the order they were heard, even if a voice check is slow.
   const turnQueue = useRef<Promise<void>>(Promise.resolve());
+  // Development only: `?demo=<state>` shows canned data instead of a live session (see demo.ts).
+  const demoRef = useRef(false);
 
   turnsRef.current = turns;
   voiceIdRef.current = voiceId;
@@ -187,12 +189,44 @@ export function Translator({ slug }: { slug: string }) {
     setReadEnglish(load(READ_EN_KEY) === "1");
     setHandsFree(load(HANDS_FREE_KEY) === "1");
     audioRef.current = new Audio();
+    const audio = audioRef.current;
+    const stopAudio = () => {
+      playGeneration.current++;
+      audio.pause();
+      if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
+    };
+    const demo =
+      process.env.NODE_ENV === "development" ? new URLSearchParams(window.location.search).get("demo") : null;
+    if (demo) {
+      demoRef.current = true;
+      void import("./demo").then(({ demoState }) => {
+        const d = demoState(demo, lang);
+        if (!d) return setError(`Unknown demo state "${demo}".`);
+        speakersRef.current = d.speakers;
+        setSpeakers(d.speakers);
+        setPeople(d.people);
+        setMyVoice(d.myVoice);
+        setVoices(d.voices);
+        setVoiceId(d.voices[0]?.id ?? null);
+        setHandsFree(d.handsFree);
+        setOn(d.on);
+        setTalking(d.talking);
+        setSpeaking(d.speaking);
+        setMicMode(d.micMode);
+        setHeard(d.heard);
+        setDraft(d.draft);
+        nextId.current = d.turns.length + 1;
+        setTurns(d.turns);
+        setEditing(d.editing);
+        setError(d.error);
+      });
+      return stopAudio;
+    }
     fetchPeople().then(setPeople, () => {
       /* voice recognition is optional */
     });
     fetchMyVoice().then(setMyVoice, () => {});
 
-    const audio = audioRef.current;
     fetch("/api/voices")
       .then(async (r) => {
         const data = await r.json();
@@ -210,11 +244,7 @@ export function Translator({ slug }: { slug: string }) {
       })
       .catch((err: Error) => setError(err.message));
     // Switching language unmounts this screen; don't keep talking over the next one.
-    return () => {
-      playGeneration.current++;
-      audio.pause();
-      if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
-    };
+    return stopAudio;
   }, []);
 
   useEffect(() => {
@@ -658,6 +688,7 @@ export function Translator({ slug }: { slug: string }) {
 
   // Decide what the mic should be listening for.
   useEffect(() => {
+    if (demoRef.current) return;
     const want: Mode | null = !on
       ? null
       : talking
