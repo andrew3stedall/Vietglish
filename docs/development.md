@@ -69,7 +69,8 @@ The voice states need a microphone and a live conversation, so the dev server ca
 | `translating` | Their sentence and your reply both still translating |
 | `talking` | Holding the talk button, your reply translating as you speak |
 | `speaking` | Your reply playing aloud, the word being spoken lit up |
-| `error` | A failed translation and the error banner |
+| `error` | A failed translation, and a blocked microphone with **Try microphone again** |
+| `reconnecting` | The speech-to-text connection dropped and is coming back |
 | `people` | The People dialog for a recognised person |
 | `people-new` | The People dialog for a voice heard too briefly to save |
 
@@ -82,6 +83,7 @@ The data is in [`app/demo.ts`](../app/demo.ts). [UX references](research/ux-refe
 - **Stream whenever the user is waiting.** Translations and speech both stream, so the first words show up or play as early as possible.
 - **UI SDK for interactive controls.** Use its components (imported per component, for example `@ui-sdk/react/switch`) and style them through `data-slot` and state attributes like `data-checked` in `globals.css`. Its component docs ship inside the package at `node_modules/@ui-sdk/react/docs/`.
 - **shadcn/ui for styled components.** Its components live as source in `components/ui/`, built on UI SDK parts rather than Radix, and styled with Tailwind. Its token names (`bg-primary`, `text-muted-foreground`…) map to the app's colours in the `@theme inline` block at the top of `globals.css`.
+- **Text follows the device.** Sizes are in `rem`, sized like native body text (16px Android / 17pt iOS): translations `1rem`, originals `0.875rem`, labels `0.8125rem`. The root is the browser default (which Android Chrome scales with the system font size) or, on iOS touch screens, Dynamic Type's `-apple-system-body`. Keep inputs at `1rem` or more so iOS doesn't zoom on focus.
 - **Colors are CSS variables** in `:root` in `globals.css`, defined with `light-dark()` so both themes stay in step.
 
 ## Common changes
@@ -114,7 +116,7 @@ Every language is one entry in `LANGUAGES` in [`lib/languages.ts`](../lib/langua
 }
 ```
 
-Check that the chosen speech-to-text and voice models support the language in ElevenLabs' model docs. The home page `/` stays Vietglish (the first entry); the voice and switches are shared between screens, and each screen keeps its own "Who am I talking to?" note.
+Check that the chosen speech-to-text and voice models support the language in ElevenLabs' model docs. The home page `/` stays Vietglish (the first entry); the voice and switches are shared between screens, and each screen keeps its own "Conversation context" note.
 
 ### Making sentences end sooner or later
 

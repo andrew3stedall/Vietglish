@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
@@ -64,6 +64,8 @@ export type SpeakerEdit = {
   notes: string;
   /** Save their voice so they're recognised next time. */
   remember: boolean;
+  /** The voice match was wrong: unlink the recognised person before saving. */
+  notThem?: boolean;
 };
 
 export function SpeakerDialog({
@@ -71,7 +73,6 @@ export function SpeakerDialog({
   examples,
   speaker,
   onSave,
-  onNotThem,
   onClose,
 }: {
   /** Which voice the dialog is for; the form resets only when this changes. */
@@ -80,7 +81,6 @@ export function SpeakerDialog({
   examples: { name: string; notes: string };
   speaker: Speaker | null;
   onSave: (edit: SpeakerEdit) => Promise<void>;
-  onNotThem: () => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState("");
@@ -88,6 +88,9 @@ export function SpeakerDialog({
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // "Not X?" pressed: nothing changes until Save, so Cancel keeps the match.
+  const [wrong, setWrong] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
 
   // Start from what's known when the dialog opens, but don't overwrite typing when recognition
   // updates the same speaker while it's open.
@@ -96,15 +99,18 @@ export function SpeakerDialog({
     setName(speaker.name ?? "");
     setNotes(speaker.notes ?? "");
     setRemember(true);
+    setWrong(false);
     setErr(null);
     setBusy(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [speakerKey]);
 
-  const saved = !!speaker?.personId;
+  const matched = !!speaker?.auto && !wrong;
+  const saved = !!speaker?.personId && !wrong;
   const heard = speaker?.seconds ?? 0;
   const enough = heard >= MIN_SECONDS;
-  const label = speaker?.name || `Speaker ${speaker?.n ?? ""}`;
+  const label = (!wrong && speaker?.name) || `Speaker ${speaker?.n ?? ""}`;
+  const remembering = !saved && remember && enough;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -112,7 +118,7 @@ export function SpeakerDialog({
     setBusy(true);
     setErr(null);
     try {
-      await onSave({ name: name.trim(), notes: notes.trim(), remember: remember && (saved || enough) });
+      await onSave({ name: name.trim(), notes: notes.trim(), remember: remember && (saved || enough), notThem: wrong });
       onClose();
     } catch (error) {
       setErr((error as Error).message);
@@ -124,16 +130,18 @@ export function SpeakerDialog({
   return (
     <Dialog open={!!speaker} onOpenChange={(open) => !open && onClose()} presentation="auto">
       <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog" initialFocus="content">
+      <DialogContent className="dialog">
         <div className="dialog-head">
           <div className="flex flex-col gap-1.5">
             <DialogTitle className="dialog-title">
-              {speaker?.auto && speaker.name ? `Recognised: ${speaker.name}` : `Who is ${label}?`}
+              {matched && speaker?.name ? `Recognised: ${speaker.name}` : `Who is ${label}?`}
             </DialogTitle>
             <DialogDescription className="dialog-desc">
-              {speaker?.auto
-                ? "Matched by voice. Fix the name or notes, or tell the app it got it wrong."
-                : "Name them so you can tell voices apart. Notes help the translator address them properly."}
+              {matched
+                ? "Matched by voice. Changes update this saved person."
+                : wrong
+                  ? `Type who it really is. ${speaker?.name} stays saved; this voice won't be matched to them again.`
+                  : "Name them so you can tell voices apart. Notes help the translator address them properly."}
             </DialogDescription>
           </div>
           <DialogClose className={buttonVariants({ variant: "ghost", size: "icon" })} aria-label="Close">
@@ -141,6 +149,24 @@ export function SpeakerDialog({
           </DialogClose>
         </div>
         <form onSubmit={submit} className="dialog-form">
+          {matched && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="self-start"
+              onClick={() => {
+                // Stay open with an empty form, so the right name can go straight in.
+                setWrong(true);
+                setName("");
+                setNotes("");
+                setErr(null);
+                nameRef.current?.focus();
+              }}
+            >
+              Wrong person?
+            </Button>
+          )}
           <Field className="field">
             <FieldLabel>
               Name <span className="font-normal text-muted-foreground">(required)</span>
@@ -148,13 +174,21 @@ export function SpeakerDialog({
             <Input
               value={name}
               onValueChange={(v) => setName(v)}
+              ref={nameRef}
               placeholder={`e.g. ${examples.name}`}
               autoComplete="off"
               required
             />
+            {!saved && !enough && (
+              <FieldDescription>
+                For this chat. To save their voice, let them speak a little longer, then tap their name again.
+              </FieldDescription>
+            )}
           </Field>
           <Field className="field">
-            <FieldLabel>How to address them</FieldLabel>
+            <FieldLabel>
+              How to address them <span className="font-normal text-muted-foreground">(optional)</span>
+            </FieldLabel>
             <Textarea
               value={notes}
               onValueChange={(v) => setNotes(v)}
@@ -162,18 +196,16 @@ export function SpeakerDialog({
               placeholder={examples.notes}
             />
           </Field>
-          {!saved && (
-            <Field className="field switch-field">
-              <FieldLabel>Remember their voice</FieldLabel>
-              <Switch checked={remember && enough} disabled={!enough} onCheckedChange={setRemember}>
-                <SwitchThumb />
-              </Switch>
-              <FieldDescription>
-                {enough
-                  ? "So they're recognised next time. Saved only on this computer, as a voiceprint (not a recording). Ask them first."
-                  : "Name them now. Let them speak a little longer to remember their voice."}
-              </FieldDescription>
-            </Field>
+          {!saved && enough && (
+              <Field className="field switch-field">
+                <FieldLabel>Recognise them next time</FieldLabel>
+                <Switch checked={remember} onCheckedChange={setRemember}>
+                  <SwitchThumb />
+                </Switch>
+                <FieldDescription>
+                  Saves their voiceprint (not a recording) on this computer only. Ask them first.
+                </FieldDescription>
+              </Field>
           )}
           {err && (
             <p className="dialog-err" role="alert">
@@ -181,23 +213,10 @@ export function SpeakerDialog({
             </p>
           )}
           <div className="dialog-actions sticky-actions">
-            {speaker?.auto && (
-              <Button
-                type="button"
-                variant="ghost"
-                className="text-destructive"
-                onClick={() => {
-                  onNotThem();
-                  onClose();
-                }}
-              >
-                Not {speaker.name}
-              </Button>
-            )}
             <span className="spacer" />
             <DialogClose className={buttonVariants({ variant: "outline" })}>Cancel</DialogClose>
             <Button type="submit" disabled={busy || (!name.trim() && !saved)}>
-              {busy ? "Saving…" : !saved && !(remember && enough) ? "Save name" : "Save"}
+              {busy ? "Saving…" : saved ? "Save" : remembering ? "Save name and voice" : "Save for this chat"}
             </Button>
           </div>
         </form>
@@ -251,7 +270,7 @@ export function MyVoiceStatus({ voice, onForget }: { voice: MyVoice | null; onFo
   return (
     <div className="setting-row">
       <span>
-        <span className="setting-label">Recognising you in hands-free</span>
+        <span className="setting-label">Your voice in hands-free</span>
         <small>
           {voice.ready
             ? "Knows your voice, so hands-free can tell you apart whatever language you speak."

@@ -186,6 +186,12 @@ const READ_EN_KEY = "vietglish.readEnglish";
 const HANDS_FREE_KEY = "vietglish.handsFree";
 const ONLY_TWO_KEY = "vietglish.onlyTwo"; // on unless set to "0"
 
+/** Service errors in words that say what to do; anything else is shown as it came. */
+function friendlyError(msg?: string) {
+  if (msg && /rate.?limit|overloaded|\b(429|529)\b/i.test(msg)) return "The translator is busy, try again in a moment.";
+  return msg;
+}
+
 function load(key: string) {
   try {
     return localStorage.getItem(key);
@@ -228,6 +234,13 @@ export function Translator({ slug }: { slug: string }) {
   const [handsFree, setHandsFree] = useState(false);
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // The turn screen readers hear next: the one that most recently finished, failed or not.
+  const [announceId, setAnnounceId] = useState<number | null>(null);
+  // A dropped speech-to-text socket reconnects by itself: say so in the status, not as an error.
+  const [reconnecting, setReconnecting] = useState(false);
+  // The mic was refused or failed to open; nothing retries until the user asks.
+  const [micBlocked, setMicBlocked] = useState(false);
+  const [micRetry, setMicRetry] = useState(0);
   const [supported, setSupported] = useState(true);
 
   const turnsRef = useRef<Turn[]>([]);
@@ -309,6 +322,8 @@ export function Translator({ slug }: { slug: string }) {
         setTurns(d.turns);
         setEditing(d.editing);
         setError(d.error);
+        setReconnecting(!!d.reconnecting);
+        setMicBlocked(!!d.micBlocked);
       });
       return stopAudio;
     }
@@ -469,8 +484,12 @@ export function Translator({ slug }: { slug: string }) {
 
   const saveSpeaker = async (key: string, edit: SpeakerEdit) => {
     const k = resolveSpeaker(key);
-    const sp = speakersRef.current[k];
-    if (!sp) return;
+    const cur = speakersRef.current[k];
+    if (!cur) return;
+    // "Wrong person?": save as if unlinked, and only unlink once the save has worked.
+    const sp: Speaker = edit.notThem
+      ? { ...cur, name: undefined, notes: undefined, personId: undefined, auto: false, score: undefined }
+      : cur;
     const serverKey = `${pageIdRef.current}:${k}`;
     let personId = sp.personId;
     if (personId) {
@@ -501,6 +520,7 @@ export function Translator({ slug }: { slug: string }) {
       if (!r.ok) throw new Error(d.error ?? `Couldn't save their voice (HTTP ${r.status}).`);
       personId = d.person.id;
     }
+    if (edit.notThem) notThem(k);
     patchSpeaker(k, { name: edit.name || sp.name, notes: edit.notes, personId, auto: false });
     fetchPeople().then(setPeople, () => {});
   };
@@ -771,13 +791,16 @@ export function Translator({ slug }: { slug: string }) {
       .then((out) => {
         if (w.rev !== rev) return; // its words changed meanwhile
         updateTurn(id, { translation: out, status: "done", draft: undefined });
+        setAnnounceId(id);
         w.out = out;
         // Paused while it was translating: keep the text, don't start talking.
         if (session !== pauseCount.current) w.spoken = true;
         speakWhenDue(id);
       })
       .catch((err: Error) => {
-        if (w.rev === rev) updateTurn(id, { status: "error", error: err.message });
+        if (w.rev !== rev) return;
+        updateTurn(id, { status: "error", error: err.message });
+        setAnnounceId(id);
       });
   }
 
@@ -815,6 +838,8 @@ export function Translator({ slug }: { slug: string }) {
   }
 
   const retryTurn = (t: Turn) => {
+    // The Retry button goes away while it translates: keep focus in the conversation.
+    document.querySelector<HTMLElement>(".transcript [data-slot='scroll-area-viewport']")?.focus();
     const w = workRef.current.get(t.id);
     if (w) w.spoken = false;
     else workRef.current.set(t.id, { rev: 0, who: t.who, committed: true, spoken: false, out: null });
@@ -960,12 +985,15 @@ export function Translator({ slug }: { slug: string }) {
       onSpeakersMerged: (session, from, to) => mergeSpeakersRef.current(session, from, to),
       onInterim: (text, lang) => handleInterimRef.current(text, lang),
       onCommitted: (mode) => handleCommittedRef.current(mode),
-      onError: (msg) => setError(msg),
-      onActive: (mode) => {
-        setMicMode(mode);
-        // Back up after a dropped connection: the "lost the connection" message no longer applies.
-        if (mode) setError((e) => (e?.startsWith("Lost the connection to speech-to-text") ? null : e));
+      onError: (msg) => {
+        if (msg.startsWith("Lost the connection to speech-to-text")) return setReconnecting(true);
+        if (msg.startsWith("Microphone blocked") || msg.startsWith("Couldn't open the microphone"))
+          setMicBlocked(true);
+        setError(msg);
       },
+      onActive: (mode) => setMicMode(mode),
+      // Only an open socket means speech is getting through again.
+      onConnected: () => setReconnecting(false),
     }, lang);
     listenerRef.current = l;
     return () => l.release();
@@ -989,17 +1017,23 @@ export function Translator({ slug }: { slug: string }) {
             : "them";
     if (on) listenerRef.current?.set(want);
     else listenerRef.current?.release();
-  }, [on, talking, speaking, handsFree]);
+  }, [on, talking, speaking, handsFree, micRetry]);
+
+  const retryMic = () => {
+    setError(null);
+    setMicBlocked(false);
+    setMicRetry((n) => n + 1);
+  };
 
   // ---- push to talk ------------------------------------------------------
   const startTalking = useCallback(() => {
-    if (!on) return;
+    if (!on || micBlocked || reconnecting) return;
     setError(null);
     unlockAudio(); // a press, so your reply can play when you let go
     interruptPlayback();
     resetDraft();
     setTalking(true);
-  }, [on, interruptPlayback, resetDraft]);
+  }, [on, micBlocked, reconnecting, interruptPlayback, resetDraft]);
   // The talk button works held (release to send) or tapped (tap again to send).
   const pressStart = useRef(0);
   const latched = useRef(false);
@@ -1021,7 +1055,7 @@ export function Translator({ slug }: { slug: string }) {
     const ours = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (!el || el === document.body) return true;
-      if (el.closest(".talk")) return true;
+      if (el.closest("[data-record]")) return true;
       return !el.closest("input, textarea, select, button, a, [contenteditable], [role], [data-slot]");
     };
     const down = (e: KeyboardEvent) => {
@@ -1050,6 +1084,8 @@ export function Translator({ slug }: { slug: string }) {
 
   const toggleOn = (next: boolean) => {
     setError(null);
+    setMicBlocked(false);
+    setReconnecting(false);
     focusAfter.current = next ? "talk" : "start";
     if (next) {
       setStarted(true);
@@ -1078,14 +1114,18 @@ export function Translator({ slug }: { slug: string }) {
       ? { tone: "me", text: micMode === "en" ? "Listening to you" : "Connecting…" }
       : speaking
         ? { tone: "speak", text: playingId ? `Speaking ${lang.name}` : "Reading English aloud" }
-        : !micMode
-          ? { tone: "off", text: error ? "Reconnecting…" : "Connecting…" }
-          : micMode === "auto"
-            ? { tone: "them", text: "Listening", more: " · both of you" }
-            : { tone: "them", text: `Listening for ${lang.name}` };
+        : micBlocked
+          ? { tone: "off", text: "Microphone off" }
+          : reconnecting
+            ? { tone: "off", text: "Reconnecting…" }
+            : !micMode
+              ? { tone: "off", text: "Connecting…" }
+              : micMode === "auto"
+                ? { tone: "them", text: "Listening", more: " to both of you" }
+                : { tone: "them", text: `Listening for ${lang.name}` };
 
-  const talkLabel = talking ? (tapped ? "Tap to translate" : "Release to translate") : "Talk in English";
-  const lastDone = [...turns].reverse().find((t) => t.status === "done");
+  const talkLabel = talking ? (tapped ? "Tap to translate" : "Release to translate") : "Reply in English";
+  const announced = turns.find((t) => t.id === announceId && t.status !== "translating");
   const speakerOf = (t: Turn) => (t.speaker ? speakers[resolveSpeaker(t.speaker)] : undefined);
 
   return (
@@ -1110,7 +1150,7 @@ export function Translator({ slug }: { slug: string }) {
               </DialogClose>
             </div>
             <Field className="field">
-              <FieldLabel>Voice for your replies</FieldLabel>
+              <FieldLabel>Voice for spoken replies</FieldLabel>
               <Select
                 items={voices.map((v) => ({ value: v.id, label: v.name }))}
                 value={voiceId}
@@ -1136,7 +1176,7 @@ export function Translator({ slug }: { slug: string }) {
               <FieldDescription>Your replies are spoken in {lang.name} in this voice.</FieldDescription>
             </Field>
             <Field className="field switch-field">
-              <FieldLabel>Read English to me</FieldLabel>
+              <FieldLabel>Read English aloud</FieldLabel>
               <Switch
                 checked={readEnglish}
                 onCheckedChange={(next) => {
@@ -1146,7 +1186,7 @@ export function Translator({ slug }: { slug: string }) {
               >
                 <SwitchThumb />
               </Switch>
-              <FieldDescription>Also speak their words aloud once translated.</FieldDescription>
+              <FieldDescription>Speaks their words to you in English once translated.</FieldDescription>
             </Field>
             <Field className="field switch-field">
               <FieldLabel>Only {lang.name} + English</FieldLabel>
@@ -1159,10 +1199,10 @@ export function Translator({ slug }: { slug: string }) {
               >
                 <SwitchThumb />
               </Switch>
-              <FieldDescription>Stops speech-to-text guessing other languages. Turn off if someone switches to a third.</FieldDescription>
+              <FieldDescription>Turn off if someone speaks a third language.</FieldDescription>
             </Field>
             <Field className="field">
-              <FieldLabel>Who am I talking to?</FieldLabel>
+              <FieldLabel>Conversation context</FieldLabel>
               <Textarea
                 value={notes}
                 rows={2}
@@ -1206,9 +1246,6 @@ export function Translator({ slug }: { slug: string }) {
         examples={{ name: lang.nameExample, notes: lang.notesPlaceholder }}
         speaker={editing ? (speakers[resolveSpeaker(editing)] ?? null) : null}
         onSave={(edit) => saveSpeaker(editing!, edit)}
-        onNotThem={() => {
-          if (editing) notThem(editing);
-        }}
         onClose={() => setEditing(null)}
       />
 
@@ -1222,7 +1259,10 @@ export function Translator({ slug }: { slug: string }) {
                 </span>
                 {on ? (
                   <>
-                    <strong>Listening for {lang.name}</strong>
+                    <strong>
+                      {status.text}
+                      {status.more}
+                    </strong>
                     <p className="m-0">
                       {handsFree
                         ? "Just talk. The app works out who is speaking."
@@ -1231,11 +1271,8 @@ export function Translator({ slug }: { slug: string }) {
                   </>
                 ) : (
                   <>
-                    <strong>Ready when you are</strong>
-                    <p className="m-0">
-                      Tap Start and let them talk. Their {lang.name} appears here in English, and your replies are
-                      spoken in {lang.name} in your voice.
-                    </p>
+                    <strong>Their {lang.name} appears here in English</strong>
+                    <p className="m-0">Reply in English and they hear you in {lang.name}, in your own voice.</p>
                   </>
                 )}
               </div>
@@ -1247,7 +1284,7 @@ export function Translator({ slug }: { slug: string }) {
               const mainLang = t.who === "them" ? "en" : lang.code;
               const sourceLang = t.who === "them" ? lang.code : "en";
               return (
-                <article key={t.id} className={`turn ${t.who}`}>
+                <article key={t.id} className={cn("turn", t.who, t.status === "error" && "failed")}>
                   <div className="turn-head">
                     {t.pending ? (
                       <span className="who">Someone</span>
@@ -1280,27 +1317,38 @@ export function Translator({ slug }: { slug: string }) {
                         Translating…
                       </span>
                     )}
-                    {t.who === "me" && t.status === "done" && (
+                    {t.who === "me" && t.status === "done" && playing && (
+                      <span className="phase speaking">
+                        <Volume2 aria-hidden />
+                        Playing
+                      </span>
+                    )}
+                    {t.who === "me" && t.status === "done" && !playing && (
                       <Button
                         variant="outline"
                         size="sm"
-                        className={cn("turn-play", playing && "playing")}
+                        className="turn-play"
                         onClick={() => {
                           unlockAudio();
                           interruptPlayback();
-                          if (!playing) speakTheirs(t.translation, t.id);
+                          speakTheirs(t.translation, t.id);
                         }}
                       >
-                        {playing ? <Square aria-hidden /> : <Volume2 aria-hidden />}
-                        {playing ? "Stop" : "Play again"}
+                        <Volume2 aria-hidden />
+                        Play
                       </Button>
                     )}
                   </div>
                   {t.status === "error" ? (
-                    <div className="turn-error">
-                      <strong>Couldn&apos;t translate this.</strong>
-                      <small>{t.error}</small>
-                    </div>
+                    <>
+                      <p className="main" lang={sourceLang}>
+                        {t.source}
+                      </p>
+                      <p className="turn-error">
+                        <AlertCircle aria-hidden />
+                        <span>Couldn&apos;t translate. {friendlyError(t.error)}</span>
+                      </p>
+                    </>
                   ) : t.status === "translating" && t.draft && t.translation.length < t.draft.length ? (
                     <p className="main draft" lang={mainLang}>
                       {t.draft}
@@ -1311,17 +1359,19 @@ export function Translator({ slug }: { slug: string }) {
                     </p>
                   ) : null}
                   {/* Until the translation arrives, what was said is the thing to read. */}
-                  <p
-                    className={t.status === "translating" && !t.translation && !t.draft ? "main" : "source"}
-                    lang={sourceLang}
-                  >
-                    {t.source}
-                  </p>
+                  {t.status !== "error" && (
+                    <p
+                      className={t.status === "translating" && !t.translation && !t.draft ? "main" : "source"}
+                      lang={sourceLang}
+                    >
+                      {t.source}
+                    </p>
+                  )}
                   {t.status === "error" ? (
                     <div className="turn-foot">
                       <Button variant="outline" size="sm" className="h-11" onClick={() => retryTurn(t)}>
                         <RotateCcw aria-hidden />
-                        Try again
+                        Retry translation
                       </Button>
                     </div>
                   ) : null}
@@ -1339,9 +1389,9 @@ export function Translator({ slug }: { slug: string }) {
                         ? "You"
                         : "Them"}
                   </span>
-                  <span className="phase listening">
+                  <span className={cn("phase", talking ? "recording" : "listening")}>
                     <span className="phase-dot" aria-hidden />
-                    Listening…
+                    {talking ? "Recording" : draft?.text ? "Live draft" : "Listening…"}
                   </span>
                 </div>
                 {heard.lang && draft?.text && draft.dir === dirOf(heard.lang) ? (
@@ -1365,7 +1415,7 @@ export function Translator({ slug }: { slug: string }) {
         <ScrollAreaScrollbar orientation="vertical">
           <ScrollAreaThumb />
         </ScrollAreaScrollbar>
-        <ScrollAreaScrollToEnd className={cn(buttonVariants({ variant: "outline", size: "sm" }), "jump")}>
+        <ScrollAreaScrollToEnd className={cn(buttonVariants({ variant: "outline", size: "sm" }), "jump h-11")}>
           <ArrowDown aria-hidden />
           Latest
         </ScrollAreaScrollToEnd>
@@ -1382,26 +1432,33 @@ export function Translator({ slug }: { slug: string }) {
           <Alert variant="destructive">
             <AlertCircle aria-hidden />
             <p className="m-0 flex-1">{error}</p>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="-my-2.5 -mr-3 text-destructive"
-              aria-label="Dismiss"
-              onClick={() => setError(null)}
-            >
-              <X aria-hidden />
-            </Button>
+            {!micBlocked && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="-my-2.5 -mr-3 text-destructive"
+                aria-label="Dismiss"
+                onClick={() => setError(null)}
+              >
+                <X aria-hidden />
+              </Button>
+            )}
           </Alert>
         )}
         <div className="status-row">
-          <p className={`status ${status.tone}`} role="status">
+          {/* Before the first start the Start button says it all; the status stays for screen readers. */}
+          <p
+            className={cn("status", status.tone, ((!on && !started) || (micBlocked && error)) && "sr-only")}
+            role="status"
+          >
             <span className="dot" aria-hidden />
             <span>
               {status.text}
               {status.more && <span className="status-more">{status.more}</span>}
             </span>
           </p>
-          <Label className="hands-free">
+          {!on && !started && <p className="status-hint">Works out who&apos;s talking</p>}
+          <Label className="hands-free ml-auto">
             Hands-free
             <Switch
               checked={handsFree}
@@ -1418,14 +1475,27 @@ export function Translator({ slug }: { slug: string }) {
           {!on ? (
             <Button size="lg" className="start flex-1" onClick={() => toggleOn(true)}>
               <Mic aria-hidden />
-              Start translating
+              {started ? "Resume translating" : "Start translating"}
             </Button>
           ) : (
             <>
               <Button variant="outline" size="icon-lg" aria-label="Pause translating" onClick={() => toggleOn(false)}>
                 <Pause aria-hidden />
               </Button>
-              {speaking && !talking ? (
+              {micBlocked ? (
+                <Button size="lg" className="talk" onClick={retryMic}>
+                  <RotateCcw aria-hidden />
+                  Try microphone again
+                </Button>
+              ) : reconnecting && !talking ? (
+                <Button size="lg" className="talk" disabled focusableWhenDisabled>
+                  <Mic aria-hidden />
+                  <span className="talk-text">
+                    Reply in English
+                    <small>When reconnected</small>
+                  </span>
+                </Button>
+              ) : speaking && !talking ? (
                 <Button size="lg" className="talk stop-playback" onClick={interruptPlayback}>
                   <Square aria-hidden />
                   Stop playback
@@ -1434,6 +1504,8 @@ export function Translator({ slug }: { slug: string }) {
                 <Button
                   size="lg"
                   className="talk"
+                  data-record=""
+                  aria-keyshortcuts="Space"
                   data-talking={talking ? "" : undefined}
                   aria-pressed={talking}
                   onPointerDown={(e) => {
@@ -1473,7 +1545,12 @@ export function Translator({ slug }: { slug: string }) {
                   <Mic aria-hidden />
                   <span className="talk-text">
                     {talkLabel}
-                    {!talking && <small>Tap or hold</small>}
+                    {!talking && (
+                      <small>
+                        <span className="hint-touch">Tap or hold</span>
+                        <span className="hint-fine">Click, or hold Space</span>
+                      </small>
+                    )}
                   </span>
                 </Button>
               )}
@@ -1483,9 +1560,14 @@ export function Translator({ slug }: { slug: string }) {
       </footer>
 
       <div className="sr-only" aria-live="polite">
-        {lastDone && (
-          <p key={lastDone.id} lang={lastDone.who === "them" ? "en" : lang.code}>
-            {lastDone.who === "me" ? "You" : (speakerLabel(lastDone.speaker) ?? "Them")}: {lastDone.translation}
+        {announced && (
+          <p key={`${announced.id}-${announced.status}`}>
+            {announced.who === "me" ? "You" : (speakerLabel(announced.speaker) ?? "Them")}:{" "}
+            {announced.status === "error" ? (
+              "Couldn't translate this. Retry translation is on the message."
+            ) : (
+              <span lang={announced.who === "them" ? "en" : lang.code}>{announced.translation}</span>
+            )}
           </p>
         )}
       </div>
