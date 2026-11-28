@@ -288,7 +288,7 @@ body {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 28px;
+  min-height: 36px;
   margin-bottom: 4px;
 }
 .who {
@@ -409,8 +409,8 @@ body {
   align-items: center;
   gap: 4px;
   width: auto;
-  height: 30px;
-  padding: 0 10px;
+  height: 36px;
+  padding: 0 12px;
   border: 0;
   border-radius: 999px;
   font-size: 0.9rem;
@@ -423,7 +423,7 @@ body {
 .speaker::after {
   content: "";
   position: absolute;
-  inset: -7px -4px;
+  inset: -4px;
 }
 .speaker svg {
   width: 15px;

@@ -33,6 +33,10 @@ export type DemoState = {
   myVoice: MyVoice;
   editing: string | null;
   error: string | null;
+  /** The speech-to-text socket dropped and is reconnecting. */
+  reconnecting?: boolean;
+  /** The microphone was refused. */
+  micBlocked?: boolean;
   voices: { id: string; name: string; category: string }[];
 };
 
@@ -43,7 +47,8 @@ export const DEMO_STATES = [
   "translating", // their sentence and your reply both still translating
   "talking", // holding the talk button
   "speaking", // your reply playing aloud
-  "error", // a failed translation and an error banner
+  "error", // a failed translation, and the mic blocked with a way to retry
+  "reconnecting", // the speech-to-text connection dropped and is coming back
   "people", // the People dialog for a recognised person
   "people-new", // the People dialog for a voice heard too briefly to save
 ] as const;
@@ -147,8 +152,11 @@ export function demoState(name: string, lang: Language): DemoState | null {
           { id: 3, who: "me", source: l.m2[0], translation: "", status: "error", error: "Anthropic rate limit hit, try again in a moment." },
         ],
         micMode: null,
-        error: "Lost the connection to speech-to-text (1006). Reconnecting…",
+        micBlocked: true,
+        error: "Microphone access was blocked. Allow the mic for this page and try again.",
       };
+    case "reconnecting":
+      return { ...base, micMode: null, reconnecting: true };
     case "people":
       return { ...base, editing: "1:speaker_0" };
     case "people-new":

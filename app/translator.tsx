@@ -179,6 +179,11 @@ export function Translator({ slug }: { slug: string }) {
   const [handsFree, setHandsFree] = useState(false);
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // A dropped speech-to-text socket reconnects by itself: say so in the status, not as an error.
+  const [reconnecting, setReconnecting] = useState(false);
+  // The mic was refused or failed to open; nothing retries until the user asks.
+  const [micBlocked, setMicBlocked] = useState(false);
+  const [micRetry, setMicRetry] = useState(0);
   const [supported, setSupported] = useState(true);
 
   const turnsRef = useRef<Turn[]>([]);
@@ -256,6 +261,8 @@ export function Translator({ slug }: { slug: string }) {
         setTurns(d.turns);
         setEditing(d.editing);
         setError(d.error);
+        setReconnecting(!!d.reconnecting);
+        setMicBlocked(!!d.micBlocked);
       });
       return stopAudio;
     }
@@ -745,11 +752,15 @@ export function Translator({ slug }: { slug: string }) {
         setHeard(text ? { text, lang } : null);
         if (text && lang !== "en" && !talkingRef.current) requestDraftRef.current(text);
       },
-      onError: (msg) => setError(msg),
+      onError: (msg) => {
+        if (msg.startsWith("Lost the connection to speech-to-text")) return setReconnecting(true);
+        if (msg.startsWith("Microphone access was blocked") || msg.startsWith("Couldn't open the microphone"))
+          setMicBlocked(true);
+        setError(msg);
+      },
       onActive: (mode) => {
         setMicMode(mode);
-        // Back up after a dropped connection: the "lost the connection" message no longer applies.
-        if (mode) setError((e) => (e?.startsWith("Lost the connection to speech-to-text") ? null : e));
+        if (mode) setReconnecting(false);
       },
     }, lang);
     listenerRef.current = l;
@@ -774,7 +785,13 @@ export function Translator({ slug }: { slug: string }) {
             : "them";
     if (on) listenerRef.current?.set(want);
     else listenerRef.current?.release();
-  }, [on, talking, speaking, handsFree]);
+  }, [on, talking, speaking, handsFree, micRetry]);
+
+  const retryMic = () => {
+    setError(null);
+    setMicBlocked(false);
+    setMicRetry((n) => n + 1);
+  };
 
   // ---- push to talk ------------------------------------------------------
   const startTalking = useCallback(() => {
@@ -834,6 +851,8 @@ export function Translator({ slug }: { slug: string }) {
 
   const toggleOn = (next: boolean) => {
     setError(null);
+    setMicBlocked(false);
+    setReconnecting(false);
     focusAfter.current = next ? "talk" : "start";
     if (next) setStarted(true);
     if (!next) {
@@ -860,7 +879,7 @@ export function Translator({ slug }: { slug: string }) {
       : speaking
         ? { tone: "speak", text: playingId ? `Speaking ${lang.name}` : "Reading English aloud" }
         : !micMode
-          ? { tone: "off", text: error ? "Reconnecting…" : "Connecting…" }
+          ? { tone: "off", text: micBlocked ? "Microphone off" : reconnecting ? "Reconnecting…" : "Connecting…" }
           : micMode === "auto"
             ? { tone: "them", text: "Listening", more: " · both of you" }
             : { tone: "them", text: `Listening for ${lang.name}` };
@@ -891,7 +910,7 @@ export function Translator({ slug }: { slug: string }) {
               </DialogClose>
             </div>
             <Field className="field">
-              <FieldLabel>Voice for your replies</FieldLabel>
+              <FieldLabel>Voice for spoken replies</FieldLabel>
               <Select
                 items={voices.map((v) => ({ value: v.id, label: v.name }))}
                 value={voiceId}
@@ -917,7 +936,7 @@ export function Translator({ slug }: { slug: string }) {
               <FieldDescription>Your replies are spoken in {lang.name} in this voice.</FieldDescription>
             </Field>
             <Field className="field switch-field">
-              <FieldLabel>Read English to me</FieldLabel>
+              <FieldLabel>Read their translation aloud</FieldLabel>
               <Switch
                 checked={readEnglish}
                 onCheckedChange={(next) => {
@@ -927,7 +946,7 @@ export function Translator({ slug }: { slug: string }) {
               >
                 <SwitchThumb />
               </Switch>
-              <FieldDescription>Also speak their words aloud once translated.</FieldDescription>
+              <FieldDescription>Speaks their words to you in English once translated.</FieldDescription>
             </Field>
             <Field className="field switch-field">
               <FieldLabel>Only {lang.name} + English</FieldLabel>
@@ -1154,7 +1173,15 @@ export function Translator({ slug }: { slug: string }) {
         {error && (
           <Alert variant="destructive">
             <AlertCircle aria-hidden />
-            <p className="m-0 flex-1">{error}</p>
+            <div className="flex flex-1 flex-col items-start gap-2">
+              <p className="m-0">{error}</p>
+              {micBlocked && (
+                <Button variant="outline" size="sm" className="h-11 bg-card" onClick={retryMic}>
+                  <RotateCcw aria-hidden />
+                  Try microphone again
+                </Button>
+              )}
+            </div>
             <Button
               variant="ghost"
               size="icon"

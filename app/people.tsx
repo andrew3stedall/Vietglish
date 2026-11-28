@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
@@ -88,6 +88,7 @@ export function SpeakerDialog({
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
 
   // Start from what's known when the dialog opens, but don't overwrite typing when recognition
   // updates the same speaker while it's open.
@@ -132,7 +133,7 @@ export function SpeakerDialog({
             </DialogTitle>
             <DialogDescription className="dialog-desc">
               {speaker?.auto
-                ? "Matched by voice. Fix the name or notes, or tell the app it got it wrong."
+                ? `Matched by voice. Fix the name or notes, or if this isn't ${speaker.name}, tap "Not ${speaker.name}?" and name them.`
                 : "Name them so you can tell voices apart. Notes help the translator address them properly."}
             </DialogDescription>
           </div>
@@ -148,6 +149,7 @@ export function SpeakerDialog({
             <Input
               value={name}
               onValueChange={(v) => setName(v)}
+              ref={nameRef}
               placeholder={`e.g. ${examples.name}`}
               autoComplete="off"
               required
@@ -184,14 +186,17 @@ export function SpeakerDialog({
             {speaker?.auto && (
               <Button
                 type="button"
-                variant="ghost"
-                className="text-destructive"
+                variant="outline"
                 onClick={() => {
+                  // Stay open with an empty form, so the right name can go straight in.
                   onNotThem();
-                  onClose();
+                  setName("");
+                  setNotes("");
+                  setErr(null);
+                  nameRef.current?.focus();
                 }}
               >
-                Not {speaker.name}
+                Not {speaker.name}?
               </Button>
             )}
             <span className="spacer" />
@@ -251,7 +256,7 @@ export function MyVoiceStatus({ voice, onForget }: { voice: MyVoice | null; onFo
   return (
     <div className="setting-row">
       <span>
-        <span className="setting-label">Recognising you in hands-free</span>
+        <span className="setting-label">Your voice in hands-free</span>
         <small>
           {voice.ready
             ? "Knows your voice, so hands-free can tell you apart whatever language you speak."
