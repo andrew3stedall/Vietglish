@@ -12,12 +12,15 @@ Notes for changing the code.
 │   │   ├── translate/route.ts      Claude translation, streamed
 │   │   ├── tts/route.ts            ElevenLabs voice, streamed mp3
 │   │   └── voices/route.ts         list your voices
+│   ├── [lang]/page.tsx             one screen per language: /vietglish, /hinglish…
 │   ├── globals.css                 all styles (light + dark)
+│   ├── language-menu.tsx           screen name in the header; switches language
 │   ├── layout.tsx                  page shell, stylesheet imports
-│   ├── page.tsx                    renders <Translator />
+│   ├── page.tsx                    home page: the Vietglish screen
 │   └── translator.tsx              the whole screen (client component)
 ├── lib/
 │   ├── elevenlabs.ts               base URL + key helpers (server)
+│   ├── languages.ts                every supported language and its prompt lines
 │   ├── prompt.ts                   system prompt + message builder
 │   └── scribe.ts                   mic capture + Scribe WebSocket (browser)
 ├── docs/                           this documentation
@@ -58,24 +61,32 @@ There is no ElevenLabs package. The server calls its REST API with `fetch`, and 
 
 ### Changing how translations sound
 
-Edit `SYSTEM_PROMPT` in [`lib/prompt.ts`](../lib/prompt.ts). It's written as plain guidance rather than strict rules. For example, to make the Vietnamese more Southern in flavor, add a line like:
+The shared part of the prompt is `systemPrompt()` in [`lib/prompt.ts`](../lib/prompt.ts); the language-specific lines are each language's `prompt` in [`lib/languages.ts`](../lib/languages.ts). Both are written as plain guidance rather than strict rules. For example, to make the Vietnamese more Southern in flavor, add to its `fromEnglish` line:
 
 > Prefer Southern Vietnamese vocabulary and particles (e.g. "dạ", "nha", "hông"), since the listener is from Saigon.
 
 To give Claude more or less history, change `.slice(-8)` in two places: `translate()` in `app/translator.tsx` and the `POST` handler in `app/api/translate/route.ts`.
 
-### Using a different language pair
+### Adding a language
 
-The language pair is spread over a few places. To make it, for example, Korean ↔ English:
+Every language is one entry in `LANGUAGES` in [`lib/languages.ts`](../lib/languages.ts). Adding one gives it a screen at `/<slug>` and a place in the header menu; nothing else needs changing. For example, Korean as "Konglish":
 
-1. **`lib/prompt.ts`:** update the system prompt and the two direction labels in `buildUserMessage`.
-2. **`lib/scribe.ts`:**
-   - Change the `"vi"` mode's `language_code`.
-   - Update `pickLang()` and the `VI_CHARS` fallback check. For Korean, a Hangul range like `/[가-힯]/` works.
-3. **`app/api/tts/route.ts`:** change `language_code: "vi"`.
-4. **`app/translator.tsx`:** update the status and empty-state text.
+```ts
+{
+  slug: "konglish",                 // URL and storage prefix
+  brand: ["Kong", "glish"],         // second half is shown in the accent colour
+  name: "Korean",                   // used in the prompt and on screen
+  code: "ko",                       // ISO 639-1, sent to Scribe and text-to-speech
+  letters: /[\uAC00-\uD7A3]/,        // Hangul: tells their sentences from English in hands-free
+  notesPlaceholder: "e.g. my partner's mother, call her eomeoni",
+  prompt: {
+    recognition: "Speech recognition makes mistakes, especially ... Infer what was most likely said ...",
+    fromEnglish: "English to Korean: write natural spoken Korean. Choose the speech level (존댓말/반말) ...",
+  },
+}
+```
 
-Check that the chosen speech-to-text and voice models support the language in ElevenLabs' model docs.
+Check that the chosen speech-to-text and voice models support the language in ElevenLabs' model docs. The home page `/` stays Vietglish (the first entry); the voice and switches are shared between screens, and each screen keeps its own "Who am I talking to?" note.
 
 ### Making sentences end sooner or later
 
@@ -110,6 +121,7 @@ Some ElevenLabs behavior isn't fully documented. The code makes these assumption
 | Assumption | Where | If it's wrong |
 | --- | --- | --- |
 | ✅ Verified 2026-11-28 with synthesised speech: Scribe transcribes Vietnamese well with `language_code=vi`, tone marks included. | `lib/scribe.ts` | — |
+| Not yet verified: Scribe transcribes Hindi in Devanagari with `language_code=hi`, tags it `hi`/`hin` in auto mode, and `eleven_v4` speaks Devanagari with `language_code=hi`. If Scribe tags Hindi as Urdu (written in Urdu script), it is still put on their side. | `lib/scribe.ts` → `pickLang`, `app/api/tts/route.ts` | Hindi lines land on your side in hands-free, or the voice mispronounces them. |
 | ✅ Verified 2026-11-28: in auto mode, `committed_transcript_with_timestamps` carries `language_code` (e.g. `"vi"`). It has no `segment_index` and arrives after its `committed_transcript` and `diarized_transcript`. | `Session.onMessage` | Hands-free falls back to checking for Vietnamese letters. |
 | ✅ Verified 2026-11-28: `diarize=true` on `scribe_v3_live` labels words `speaker_0`, `speaker_1`… in `diarized_transcript`, about 0.1 s after the commit. Partial transcripts carried no speaker ids. A socket fed silence stays open for 30 s+ and keeps its labels; one fed nothing closes after ~15 s. | `Session`, `ScribeListener.set` | Bubbles show plain "Them", or parked sessions reconnect and renumber speakers. |
 | Sending a final chunk with `commit: true` flushes the last sentence when the button is released, even with `commit_strategy=vad`. | `Session.commitAndClose` | The last few words of a held-button turn are lost. The session closes after 2.5 s either way. |
@@ -123,3 +135,5 @@ Other limitations:
 - **Voice recognition thresholds** were tuned on synthesised voices only. Expect to adjust `VOICEPRINT_THRESHOLD` after trying it with real people.
 - **Mic pauses during playback**, so overlapping speech is lost. See the [user guide](user-guide.md#speakers-vs-earbuds).
 - **Short words in hands-free** ("dạ", "ok") can be put on the wrong side.
+- **Hinglish in hands-free:** until the app knows your voice, a Hindi speaker who switches mostly into English mid-sentence may be detected as English and put on your side. Once **Recognise me** shows ✓, sides are decided by voice instead.
+- **Your-voice threshold** (`VOICEPRINT_ME_THRESHOLD`, default 0.6) hasn't been tuned on real voices yet. The judging logic and routes were tested with the real model, but only on synthetic tones.

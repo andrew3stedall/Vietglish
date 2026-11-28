@@ -12,7 +12,20 @@ import {
 } from "@ui-sdk/react/select";
 import { ScribeListener, micSupported, type FinalMeta, type Mode, type SpokenLang } from "@/lib/scribe";
 import type { ContextLine, Direction } from "@/lib/prompt";
-import { SavedPeople, SpeakerDialog, fetchPeople, type Person, type Speaker, type SpeakerEdit } from "./people";
+import { DEFAULT_LANGUAGE, getLanguage } from "@/lib/languages";
+import {
+  MyVoiceStatus,
+  SavedPeople,
+  SpeakerDialog,
+  fetchMyVoice,
+  fetchPeople,
+  type MeVerdict,
+  type MyVoice,
+  type Person,
+  type Speaker,
+  type SpeakerEdit,
+} from "./people";
+import { LanguageMenu } from "./language-menu";
 
 type Turn = {
   id: number;
@@ -41,6 +54,13 @@ type DraftState = {
 };
 
 const DRAFT_MIN_GAP_MS = 300;
+/** In hands-free, how long to wait for the voice check before going by language instead. */
+const VOICE_CHECK_TIMEOUT_MS = 2000;
+
+type Match = { id: string; name: string; notes: string; score: number };
+type VoiceResult = { seconds: number; match: Match | null; me: MeVerdict | null };
+/** Who said a sentence, plus what the voice check returned and whether its audio was already sent. */
+type Decided = { who: "them" | "me"; voice: VoiceResult | null; sent: boolean };
 
 const emptyDraft = (): DraftState => ({
   src: "",
@@ -58,7 +78,7 @@ const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").tri
 
 /** POST to /api/translate and stream the text back, calling onText with everything received so far. */
 async function streamTranslation(
-  body: { text: string; direction: Direction; context: ContextLine[]; notes: string; partial?: boolean },
+  body: { lang: string; text: string; direction: Direction; context: ContextLine[]; notes: string; partial?: boolean },
   onText: (soFar: string) => void,
   signal?: AbortSignal,
 ): Promise<string> {
@@ -86,7 +106,8 @@ async function streamTranslation(
 
 type Voice = { id: string; name: string; category: string };
 
-const NOTES_KEY = "vietglish.notes";
+// Voice and switches are shared by every language screen; the notes are per screen ("hinglish.notes").
+const notesKey = (slug: string) => `${slug}.notes`;
 const VOICE_KEY = "vietglish.voice";
 const READ_EN_KEY = "vietglish.readEnglish";
 const HANDS_FREE_KEY = "vietglish.handsFree";
@@ -106,7 +127,9 @@ function save(key: string, value: string) {
   }
 }
 
-export function Translator() {
+export function Translator({ slug }: { slug: string }) {
+  const lang = getLanguage(slug) ?? DEFAULT_LANGUAGE;
+  const NOTES_KEY = notesKey(lang.slug);
   const [on, setOn] = useState(false);
   const [talking, setTalking] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -115,6 +138,7 @@ export function Translator() {
   const [draft, setDraft] = useState("");
   const [speakers, setSpeakers] = useState<Record<string, Speaker>>({});
   const [people, setPeople] = useState<Person[]>([]);
+  const [myVoice, setMyVoice] = useState<MyVoice | null>(null);
   const [editing, setEditing] = useState<string | null>(null); // speaker key in the dialog
   const [turns, setTurns] = useState<Turn[]>([]);
   const [voices, setVoices] = useState<Voice[]>([]);
@@ -142,6 +166,11 @@ export function Translator() {
   const aliasRef = useRef<Record<string, string>>({}); // merged speaker keys -> surviving key
   // Keys sent to the voiceprint server are unique to this page load.
   const pageIdRef = useRef(Math.random().toString(36).slice(2, 10));
+  const myVoiceRef = useRef<MyVoice | null>(null);
+  // Hands-free: speaker keys whose voice has been settled as you (true) or not you (false).
+  const meKeysRef = useRef<Record<string, boolean>>({});
+  // Finished sentences are added in the order they were heard, even if a voice check is slow.
+  const turnQueue = useRef<Promise<void>>(Promise.resolve());
 
   turnsRef.current = turns;
   voiceIdRef.current = voiceId;
@@ -149,6 +178,7 @@ export function Translator() {
   readEnglishRef.current = readEnglish;
   talkingRef.current = talking;
   speakersRef.current = speakers;
+  myVoiceRef.current = myVoice;
 
   // ---- setup -------------------------------------------------------------
   useEffect(() => {
@@ -160,7 +190,9 @@ export function Translator() {
     fetchPeople().then(setPeople, () => {
       /* voice recognition is optional */
     });
+    fetchMyVoice().then(setMyVoice, () => {});
 
+    const audio = audioRef.current;
     fetch("/api/voices")
       .then(async (r) => {
         const data = await r.json();
@@ -177,6 +209,12 @@ export function Translator() {
         setVoiceId(pick);
       })
       .catch((err: Error) => setError(err.message));
+    // Switching language unmounts this screen; don't keep talking over the next one.
+    return () => {
+      playGeneration.current++;
+      audio.pause();
+      if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
+    };
   }, []);
 
   useEffect(() => {
@@ -238,39 +276,79 @@ export function Translator() {
   }, []);
 
   // ---- voice recognition ---------------------------------------------------
-  /** Send one sentence of a speaker's audio; the server builds up their voiceprint and looks for a saved match. */
-  const identify = (key: string, audio: Int16Array) => {
-    const k = resolveSpeaker(key);
-    const sp = speakersRef.current[k];
-    if (!sp) return;
-    const q = new URLSearchParams({ key: `${pageIdRef.current}:${k}` });
-    if (sp.rejected?.length) q.set("exclude", sp.rejected.join(","));
+  /** POST one sentence of audio to the voiceprint server. Resolves null if it fails. */
+  const postVoice = <T,>(q: URLSearchParams, audio: Int16Array): Promise<T | null> =>
     fetch(`/api/voiceprints/identify?${q}`, {
       method: "POST",
       headers: { "Content-Type": "application/octet-stream" },
       body: audio.slice().buffer,
     })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { seconds: number; match: { id: string; name: string; notes: string; score: number } | null } | null) => {
-        if (!d) return;
-        patchSpeaker(k, (cur) => {
-          const next: Partial<Speaker> = { seconds: d.seconds };
-          // A name the user typed always wins over a voice match.
-          if (d.match && !cur.personId && !cur.name && !cur.rejected?.includes(d.match.id)) {
-            Object.assign(next, {
-              name: d.match.name,
-              notes: d.match.notes,
-              personId: d.match.id,
-              auto: true,
-              score: d.match.score,
-            });
-          }
-          return next;
+      .then((r) => (r.ok ? (r.json() as Promise<T>) : null))
+      .catch(() => null);
+
+  /** Query for a speaker: their server key, and saved people the user said they are not. */
+  const voiceQuery = (k: string) => {
+    const q = new URLSearchParams({ key: `${pageIdRef.current}:${k}` });
+    const rejected = speakersRef.current[k]?.rejected;
+    if (rejected?.length) q.set("exclude", rejected.join(","));
+    return q;
+  };
+
+  /** Send one sentence of a speaker's audio; the server builds up their voiceprint and looks for a saved match. */
+  const identify = (key: string, audio: Int16Array) => {
+    const k = resolveSpeaker(key);
+    if (!speakersRef.current[k]) return;
+    void postVoice<VoiceResult>(voiceQuery(k), audio).then((d) => d && applyVoice(k, d));
+  };
+
+  /** Teach the app your voice from a sentence said while holding the talk button. */
+  const learnMyVoice = (audio: Int16Array) => {
+    void postVoice<{ myVoice: MyVoice | null }>(new URLSearchParams({ me: "learn" }), audio).then((d) => {
+      if (d?.myVoice) setMyVoice(d.myVoice);
+    });
+  };
+
+  const forgetMyVoice = () => {
+    meKeysRef.current = {};
+    fetchMyVoice({ method: "DELETE" }).then(setMyVoice, () => {});
+  };
+
+  /** Hands-free with your voice saved: was this sentence you? Falls back to its language. */
+  const whoByVoice = async (
+    lang: SpokenLang,
+    meta: FinalMeta,
+  ): Promise<Decided> => {
+    const byLang = lang === "them" ? "them" : "me";
+    const k = meta.speaker ? resolveSpeaker(`${meta.session}:${meta.speaker}`) : null;
+    const known = k ? meKeysRef.current[k] : undefined;
+    if (known === true) return { who: "me", voice: null, sent: false };
+    if (!meta.audio) return { who: known === false ? "them" : byLang, voice: null, sent: false };
+    const voice = await Promise.race([
+      postVoice<VoiceResult>(k ? voiceQuery(k) : new URLSearchParams(), meta.audio),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), VOICE_CHECK_TIMEOUT_MS)),
+    ]);
+    // Even if it timed out, the clip reached the server: don't send it again.
+    if (known === false || !voice?.me) return { who: known === false ? "them" : byLang, voice, sent: true };
+    if (k && voice.me.settled) meKeysRef.current[k] = voice.me.isMe;
+    return { who: voice.me.isMe ? "me" : "them", voice, sent: true };
+  };
+
+  /** Apply what the voiceprint server heard to one of their speakers. */
+  const applyVoice = (k: string, d: VoiceResult) => {
+    patchSpeaker(k, (cur) => {
+      const next: Partial<Speaker> = { seconds: d.seconds };
+      // A name the user typed always wins over a voice match.
+      if (d.match && !cur.personId && !cur.name && !cur.rejected?.includes(d.match.id)) {
+        Object.assign(next, {
+          name: d.match.name,
+          notes: d.match.notes,
+          personId: d.match.id,
+          auto: true,
+          score: d.match.score,
         });
-      })
-      .catch(() => {
-        /* best effort */
-      });
+      }
+      return next;
+    });
   };
 
   const saveSpeaker = async (key: string, edit: SpeakerEdit) => {
@@ -351,16 +429,16 @@ export function Translator() {
   const translate = useCallback(
     async (id: number, text: string, direction: Direction): Promise<string> => {
       const out = await streamTranslation(
-        { text, direction, context: contextFor(id), notes: notesRef.current },
+        { lang: lang.slug, text, direction, context: contextFor(id), notes: notesRef.current },
         (soFar) => updateTurn(id, { translation: soFar }),
       );
       updateTurn(id, { translation: out, status: "done", draft: undefined });
       return out;
     },
-    [updateTurn],
+    [updateTurn, lang.slug],
   );
 
-  // ---- live drafts of their Vietnamese -----------------------------------
+  // ---- live drafts of their side -----------------------------------------
   // While they're still talking, keep translating the partial transcript so you can read along.
   // One request at a time: when it finishes, the newest partial (if it changed) gets the next one.
   const resetDraft = useCallback(() => {
@@ -393,7 +471,7 @@ export function Translator() {
       }
     };
     streamTranslation(
-      { text, direction: "vi-en", context: contextFor(), notes: notesRef.current, partial: true },
+      { lang: lang.slug, text, direction: "to-en", context: contextFor(), notes: notesRef.current, partial: true },
       (soFar) => {
         if (draftRef.current !== d || d.ctrl !== ctrl) return;
         d.out = soFar;
@@ -415,7 +493,7 @@ export function Translator() {
         d.ctrl = null;
         pumpDraft();
       });
-  }, []);
+  }, [lang.slug]);
 
   const requestDraft = useCallback(
     (text: string) => {
@@ -441,7 +519,8 @@ export function Translator() {
     });
   }, []);
 
-  const speakVietnamese = useCallback(
+  /** Speak a translation in their language, in your ElevenLabs voice. */
+  const speakTheirs = useCallback(
     (text: string) => {
       enqueuePlay(
         () =>
@@ -452,7 +531,8 @@ export function Translator() {
               setError("Pick one of your ElevenLabs voices first.");
               return resolve();
             }
-            const url = `/api/tts?voiceId=${encodeURIComponent(voice)}&text=${encodeURIComponent(text)}`;
+            const q = new URLSearchParams({ lang: lang.slug, voiceId: voice, text });
+            const url = `/api/tts?${q}`;
             const finish = () => {
               audio.onended = audio.onerror = null;
               resolve();
@@ -475,7 +555,7 @@ export function Translator() {
           }),
       );
     },
-    [enqueuePlay],
+    [enqueuePlay, lang.slug],
   );
 
   const speakEnglish = useCallback(
@@ -507,37 +587,51 @@ export function Translator() {
   const handleFinal = useCallback(
     (text: string, lang: SpokenLang, meta: FinalMeta) => {
       const id = nextId.current++;
-      const who = lang === "vi" ? "them" : "me";
-      const speaker =
-        who === "them" && meta.speaker ? registerSpeaker(`${meta.session}:${meta.speaker}`) : undefined;
-      if (speaker && meta.audio) identify(speaker, meta.audio);
+      // Anything said while holding the button is you: it teaches the app your voice.
+      if (meta.mode === "en" && meta.audio) learnMyVoice(meta.audio);
+      // Take the draft now; the next sentence's draft may start while this one's speaker is checked.
       const d = draftRef.current;
-      // If the last finished draft was made from exactly this sentence, it *is* the translation.
-      const reuse = who === "them" && d.done && !!d.out && norm(d.src) === norm(text) ? d.out : null;
-      // Otherwise show the draft meanwhile, but only if it doesn't run past this sentence
-      // (a commit split between speakers would otherwise show the next person's words here).
-      const carried =
-        who === "them" && !reuse && d.shown && norm(text).startsWith(norm(d.src)) ? d.shown : undefined;
+      const draft = { src: d.src, out: d.done ? d.out : "", shown: d.shown };
       resetDraft();
       setHeard(null);
-      if (reuse) {
-        setTurns((ts) => [...ts, { id, who, source: text, translation: reuse, status: "done", speaker }]);
-        if (readEnglishRef.current) speakEnglish(reuse);
-        return;
-      }
-      setTurns((ts) => [
-        ...ts,
-        { id, who, source: text, translation: "", status: "translating", draft: carried, speaker },
-      ]);
-      translate(id, text, who === "them" ? "vi-en" : "en-vi")
-        .then((out) => {
-          if (!out || !turnsRef.current.some((t) => t.id === id)) return;
-          if (who === "me") speakVietnamese(out);
-          else if (readEnglishRef.current) speakEnglish(out);
-        })
-        .catch((err: Error) => updateTurn(id, { status: "error", error: err.message }));
+
+      const decided =
+        meta.mode === "auto" && myVoiceRef.current?.ready
+          ? whoByVoice(lang, meta)
+          : Promise.resolve<Decided>({ who: lang === "them" ? "them" : "me", voice: null, sent: false });
+
+      const add = ({ who, voice, sent }: Decided) => {
+        const speaker =
+          who === "them" && meta.speaker ? registerSpeaker(`${meta.session}:${meta.speaker}`) : undefined;
+        // The voice check already sent this audio for their speaker; otherwise send it now.
+        if (speaker && voice) applyVoice(speaker, voice);
+        else if (speaker && meta.audio && !sent) identify(speaker, meta.audio);
+        // If the last finished draft was made from exactly this sentence, it *is* the translation.
+        const reuse = who === "them" && draft.out && norm(draft.src) === norm(text) ? draft.out : null;
+        // Otherwise show the draft meanwhile, but only if it doesn't run past this sentence
+        // (a commit split between speakers would otherwise show the next person's words here).
+        const carried =
+          who === "them" && !reuse && draft.shown && norm(text).startsWith(norm(draft.src)) ? draft.shown : undefined;
+        if (reuse) {
+          setTurns((ts) => [...ts, { id, who, source: text, translation: reuse, status: "done", speaker }]);
+          if (readEnglishRef.current) speakEnglish(reuse);
+          return;
+        }
+        setTurns((ts) => [
+          ...ts,
+          { id, who, source: text, translation: "", status: "translating", draft: carried, speaker },
+        ]);
+        translate(id, text, who === "them" ? "to-en" : "from-en")
+          .then((out) => {
+            if (!out || !turnsRef.current.some((t) => t.id === id)) return;
+            if (who === "me") speakTheirs(out);
+            else if (readEnglishRef.current) speakEnglish(out);
+          })
+          .catch((err: Error) => updateTurn(id, { status: "error", error: err.message }));
+      };
+      turnQueue.current = turnQueue.current.then(() => decided).then(add, () => {});
     },
-    [translate, speakVietnamese, speakEnglish, updateTurn, resetDraft],
+    [translate, speakTheirs, speakEnglish, updateTurn, resetDraft],
   );
 
   const handleFinalRef = useRef(handleFinal);
@@ -557,7 +651,7 @@ export function Translator() {
       },
       onError: (msg) => setError(msg),
       onActive: setMicMode,
-    });
+    }, lang);
     listenerRef.current = l;
     return () => l.release();
   }, []);
@@ -572,7 +666,7 @@ export function Translator() {
           ? null // don't transcribe our own voice coming out of the speakers
           : handsFree
             ? "auto"
-            : "vi";
+            : "them";
     if (on) listenerRef.current?.set(want);
     else listenerRef.current?.release();
   }, [on, talking, speaking, handsFree]);
@@ -631,15 +725,18 @@ export function Translator() {
         : !micMode
           ? { tone: "them", text: "Connecting…" }
           : micMode === "auto"
-            ? { tone: "them", text: "Listening hands-free (Vietnamese or English)…" }
-            : { tone: "them", text: "Listening for Vietnamese…" };
+            ? {
+                tone: "them",
+                text: myVoice?.ready
+                  ? `Listening hands-free (${lang.name} or English, knows your voice)…`
+                  : `Listening hands-free (${lang.name} or English)…`,
+              }
+            : { tone: "them", text: `Listening for ${lang.name}…` };
 
   return (
     <main className="app">
       <header className="top">
-        <h1>
-          Viet<span>glish</span>
-        </h1>
+        <LanguageMenu current={lang} />
         <label data-slot="label" className="power">
           Translate mode
           <Switch checked={on} onCheckedChange={(next) => toggleOn(next)}>
@@ -674,7 +771,7 @@ export function Translator() {
             </SelectContent>
           </Select>
         </div>
-        <label data-slot="label" className="setting" title="Detects who is talking from the language, so you don't need to hold the button">
+        <label data-slot="label" className="setting" title="Works out who is talking, so you don't need to hold the button: by your voice once the app knows it, otherwise by language">
           <span className="setting-label">Hands-free</span>
           <Switch
             checked={handsFree}
@@ -702,13 +799,14 @@ export function Translator() {
           <span className="setting-label">Who am I talking to?</span>
           <input
             value={notes}
-            placeholder="e.g. my girlfriend's mum, call her cô, I'm cháu"
+            placeholder={lang.notesPlaceholder}
             onChange={(e) => {
               setNotes(e.target.value);
               save(NOTES_KEY, e.target.value);
             }}
           />
         </label>
+        <MyVoiceStatus voice={myVoice} onForget={forgetMyVoice} />
         <SavedPeople people={people} onForget={forgetPerson} />
       </section>
 
@@ -734,10 +832,10 @@ export function Translator() {
       <section className="transcript" aria-live="polite">
         {turns.length === 0 && !heard && (
           <div className="empty">
-            <p>Turn on translate mode and let them talk. Their Vietnamese shows up here in English.</p>
+            <p>Turn on translate mode and let them talk. Their {lang.name} shows up here in English.</p>
             <p>
               To answer, hold the button below (or hold <kbd>Space</kbd>), speak English, and let go. It is
-              spoken back in Vietnamese with your voice.
+              spoken back in {lang.name} with your voice.
             </p>
             <p>With Hands-free on, just talk: the app works out who is speaking from the language.</p>
           </div>
@@ -771,7 +869,7 @@ export function Translator() {
                 disabled={!t.translation || t.status !== "done"}
                 onClick={() => {
                   interruptPlayback();
-                  speakVietnamese(t.translation);
+                  speakTheirs(t.translation);
                 }}
               >
                 {t.translation || "…"}
@@ -787,7 +885,7 @@ export function Translator() {
         {heard && (
           <article className={`turn ${heard.lang === "en" ? "me" : "them"} live`}>
             <div className="who">
-              {heard.lang === "en" ? "You" : heard.lang === "vi" ? "Them" : "…"} · hearing
+              {heard.lang === "en" ? "You" : heard.lang === "them" ? "Them" : "…"} · hearing
             </div>
             {heard.lang !== "en" && draft && !talking && <p className="main draft">{draft}</p>}
             <p className="source">{heard.text}</p>

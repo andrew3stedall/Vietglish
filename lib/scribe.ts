@@ -2,13 +2,13 @@
 //
 // The mic stays open while translate mode is on and is streamed as 16 kHz PCM to one
 // Scribe session at a time. Each session has a fixed mode:
-//   "vi"   - expect Vietnamese (them)
+//   "them" - expect their language (Vietnamese, Hindi...: whichever screen is open)
 //   "en"   - expect English (you, while holding the talk button)
 //   "auto" - hands-free: Scribe detects the language of each sentence
 // Switching mode finishes the old session (its last sentence still comes through) and
 // opens a new one. Audio captured while the new socket connects is queued, not lost.
 //
-// Exception: the session listening to *them* ("vi" or "auto") is parked rather than closed
+// Exception: the session listening to *them* ("them" or "auto") is parked rather than closed
 // while you hold the talk button or while the voice plays. A parked session is fed silence
 // (Scribe drops a socket after ~15 s with no audio at all) so it stays connected, and its
 // speaker labels (speaker_0, speaker_1...) keep meaning the same people across your replies.
@@ -17,16 +17,21 @@
 // speaker_id) for every commit. A commit can hold several people talking back to back, so it
 // is split into one final per speaker run.
 
-export type Mode = "vi" | "en" | "auto";
-export type SpokenLang = "vi" | "en";
+import type { Language } from "./languages";
+
+export type Mode = "them" | "en" | "auto";
+/** "them": their language. "en": English (you). */
+export type SpokenLang = "them" | "en";
 
 export type FinalMeta = {
   /** Unique per WebSocket session; speaker ids only mean something within one session. */
   session: number;
   /** Scribe's speaker id (e.g. "speaker_1"), or null if unknown. */
   speaker: string | null;
-  /** This speaker's audio for this text (16 kHz mono PCM), when word timings were available. */
+  /** This speaker's audio for this text (16 kHz mono PCM), when it could be cut out. */
   audio: Int16Array | null;
+  /** The session's mode. "en" means the talk button was held, so it was certainly you. */
+  mode: Mode;
 };
 
 type Handlers = {
@@ -104,14 +109,17 @@ function toBase64(buf: ArrayBuffer) {
   return btoa(s);
 }
 
-const VI_CHARS = /[ăâđêôơưàáạảãằắặẳẵầấậẩẫèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]/i;
+type Lang = Pick<Language, "code" | "letters">;
 
 /** Best guess at a transcript's language from Scribe's tag, falling back to the text itself. */
-function pickLang(code: string | null | undefined, text: string): SpokenLang {
+function pickLang(lang: Lang, code: string | null | undefined, text: string): SpokenLang {
+  // Scribe sends ISO 639-3 ("vie", "hin", "eng"), which starts with the 639-1 code.
   const c = (code ?? "").toLowerCase();
-  if (c.startsWith("vi")) return "vi";
+  if (c.startsWith(lang.code)) return "them";
   if (c.startsWith("en")) return "en";
-  return VI_CHARS.test(text) ? "vi" : "en";
+  if (lang.letters.test(text)) return "them";
+  // Written in some other script (e.g. Hindi heard as Urdu): still them, since only you speak English.
+  return /(?!\p{Script=Latin})\p{L}/u.test(text) ? "them" : "en";
 }
 
 /** Drops empty results and sound tags like "(laughs)" or "[music]". */
@@ -198,6 +206,7 @@ type Pending = {
   code?: string | null; // Scribe's language tag (auto mode)
   needsLang: boolean; // auto mode: wait for committed_transcript_with_timestamps
   words?: Word[]; // from diarized_transcript
+  tsWords?: Word[]; // from committed_transcript_with_timestamps (auto mode): timings without speakers
   timer?: ReturnType<typeof setTimeout>;
 };
 
@@ -212,6 +221,8 @@ class Session {
   private rec: Int16Array[] = [];
   private recStart = 0;
   private recEnd = 0;
+  /** Sample index where the last emitted sentence's audio ended. */
+  private lastCut = 0;
   private open = false;
   private finishing = false;
   private closed = false;
@@ -224,6 +235,7 @@ class Session {
 
   constructor(
     readonly mode: Mode,
+    private language: Lang,
     private tokens: TokenPool,
     private h: Handlers,
     private onDead: (s: Session) => void,
@@ -232,7 +244,7 @@ class Session {
   }
 
   private lang(text: string, code?: string | null): SpokenLang {
-    return this.mode === "auto" ? pickLang(code, text) : this.mode;
+    return this.mode === "auto" ? pickLang(this.language, code, text) : this.mode;
   }
 
   private async connect() {
@@ -258,7 +270,7 @@ class Session {
       q.set("include_language_detection", "true");
       q.set("include_timestamps", "true");
     } else {
-      q.set("language_code", this.mode);
+      q.set("language_code", this.mode === "en" ? "en" : this.language.code);
     }
 
     const ws = new WebSocket(`${WS_URL}?${q}`);
@@ -317,6 +329,7 @@ class Session {
       const p = this.slot(seg);
       p.text = clean(msg.text);
       p.code = msg.language_code;
+      p.tsWords = msg.words;
       p.needsLang = false;
       this.tryEmit(seg);
     } else if (type === "diarized_transcript") {
@@ -369,24 +382,48 @@ class Session {
       this.h.onFinal(text, this.lang(text, p.code), {
         session: this.id,
         speaker: r?.speaker ?? null,
-        audio: r ? this.clip(r.start, r.end) : null,
+        audio: r ? this.clip(r.start, r.end) : this.wholeClip(p),
+        mode: this.mode,
       });
+      this.lastCut = this.recEnd;
       return;
     }
     for (const r of runs) {
       const t = clean(r.text);
       if (!t) continue;
       // With several people in one commit, Scribe's single language tag can't cover all of them.
-      const lang = this.mode === "auto" ? pickLang(null, t) : this.mode;
-      this.h.onFinal(t, lang, { session: this.id, speaker: r.speaker, audio: this.clip(r.start, r.end) });
+      const lang = this.mode === "auto" ? pickLang(this.language, null, t) : this.mode;
+      this.h.onFinal(t, lang, { session: this.id, speaker: r.speaker, audio: this.clip(r.start, r.end), mode: this.mode });
     }
+    this.lastCut = this.recEnd;
+  }
+
+  /** A sentence's audio without speaker labels: from its word timings, or (talk button) everything since the last sentence. */
+  private wholeClip(p: Pending): Int16Array | null {
+    const timed = (p.tsWords ?? []).filter(
+      (w) => (!w.type || w.type === "word") && typeof w.start === "number" && typeof w.end === "number",
+    );
+    if (timed.length) {
+      return this.clip(Math.min(...timed.map((w) => w.start!)), Math.max(...timed.map((w) => w.end!)));
+    }
+    if (this.mode !== "en") return null;
+    // The voiceprint server takes at most 30 s.
+    return this.clipSamples(Math.max(this.lastCut, this.recEnd - 30 * SAMPLE_RATE), this.recEnd);
   }
 
   /** The audio between two of Scribe's timestamps (seconds since the session's first chunk). */
   private clip(startSec: number, endSec: number): Int16Array | null {
     if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || endSec <= startSec) return null;
-    const a = Math.max(this.recStart, Math.floor((startSec - CLIP_PAD_SECONDS) * SAMPLE_RATE));
-    const b = Math.min(this.recEnd, Math.ceil((endSec + CLIP_PAD_SECONDS) * SAMPLE_RATE));
+    return this.clipSamples(
+      Math.floor((startSec - CLIP_PAD_SECONDS) * SAMPLE_RATE),
+      Math.ceil((endSec + CLIP_PAD_SECONDS) * SAMPLE_RATE),
+    );
+  }
+
+  /** Recorded audio between two sample indexes, clamped to what is still kept. */
+  private clipSamples(start: number, end: number): Int16Array | null {
+    const a = Math.max(this.recStart, start);
+    const b = Math.min(this.recEnd, end);
     if (b <= a) return null;
     const out = new Int16Array(b - a);
     let pos = this.recStart;
@@ -490,7 +527,11 @@ export class ScribeListener {
   private retries = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(private h: Handlers) {}
+  constructor(
+    private h: Handlers,
+    /** Their language; you always speak English. */
+    private language: Lang,
+  ) {}
 
   /** Which language to listen for, or null to pause. */
   set(mode: Mode | null) {
@@ -552,7 +593,7 @@ export class ScribeListener {
   }
 
   private startSession(mode: Mode) {
-    const s = new Session(mode, this.tokens, this.h, (dead) => {
+    const s = new Session(mode, this.language, this.tokens, this.h, (dead) => {
       if (this.parked === dead) this.parked = null; // reconnect fresh when it's needed again
       if (this.session !== dead) return;
       // The current session dropped on its own: reconnect with backoff.

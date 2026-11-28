@@ -22,7 +22,8 @@ All configuration is done with environment variables in `.env.local` at the proj
 | `ELEVENLABS_DIARIZE` | on | Set to `off` to turn off speaker labels (Speaker 1, Speaker 2…) on their side. Voice recognition needs them. |
 | `VOICEPRINT_THRESHOLD` | `0.6` | How similar a voice must be to a saved person to be named (0–1). Raise it if people get mixed up; lower it if saved people aren't recognised. |
 | `VOICEPRINT_MODEL` | `models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx` | Speaker-embedding model file. Downloaded there (28 MB) the first time it's needed. |
-| `VOICEPRINT_STORE` | `data/voiceprints.json` | Where saved voiceprints are kept. |
+| `VOICEPRINT_ME_THRESHOLD` | same as `VOICEPRINT_THRESHOLD` | How similar a sentence must be to your own voiceprint for hands-free to count it as you (0–1). Raise it if their sentences land on your side; lower it if yours land on theirs. |
+| `VOICEPRINT_STORE` | `data/voiceprints.json` | Where saved voiceprints are kept, your own included. |
 | `DEV_ORIGINS` | none | Extra hostnames allowed to open the dev server, comma-separated. Tailscale (`*.ts.net`) and private LAN addresses are already allowed. |
 | `ELEVENLABS_MODEL` | `eleven_v4` | Text-to-speech model for your voice. See [Choosing a voice model](#choosing-a-voice-model). |
 
@@ -48,7 +49,7 @@ On Opus 5 / 5.5, Sonnet 5.5 and Fable / Mythos 5.x, requests turn on Anthropic's
 | `eleven_v4_turbo` | Built for real-time conversation, ~100 ms model latency, half the price. ElevenLabs' docs don't explicitly confirm it on the streaming endpoint this app uses, so try it. If you get an error, switch back. |
 | `eleven_flash_v2_5` | Older low-latency model, also supports Vietnamese. |
 
-All three support Vietnamese. The app always sends `language_code: "vi"`.
+All three support Vietnamese; Hindi on the v4 models is not yet verified (see [Known gaps](development.md#known-gaps-and-assumptions)). The app sends the open screen's language as `language_code` (`vi` on Vietglish, `hi` on Hinglish).
 
 ## Speech-to-text settings
 
@@ -59,7 +60,7 @@ These are set in code ([`lib/scribe.ts`](../lib/scribe.ts)), not environment var
 | Audio format | 16 kHz mono PCM (`pcm_16000`) | Scribe's default. The browser's mic is resampled in an audio worklet. |
 | Chunk size | 100 ms | Small enough for live partial text. |
 | Commit strategy | `vad` | Scribe decides a sentence has ended when there's a pause. |
-| Language | `vi` normally, `en` while the button is held, auto-detect in hands-free | See [Architecture → Listening modes](architecture.md#listening-modes). |
+| Language | The screen's language (`vi`, `hi`…) normally, `en` while the button is held, auto-detect in hands-free | See [Architecture → Listening modes](architecture.md#listening-modes). |
 | Buffer while connecting | up to 15 s | Audio captured before a connection is ready is queued, not lost. |
 
 Scribe also accepts VAD tuning parameters (`vad_silence_threshold_secs`, `vad_threshold`, `min_speech_duration_ms`, `min_silence_duration_ms`). The app leaves them at ElevenLabs' defaults, which aren't documented. If sentences are cut too early or finish too slowly, add them to the query string in `Session.connect()` in `lib/scribe.ts`.
@@ -70,8 +71,8 @@ Saved in `localStorage` for this site only:
 
 | Key | Value |
 | --- | --- |
-| `vietglish.voice` | Selected ElevenLabs voice ID |
-| `vietglish.notes` | The "Who am I talking to?" note |
+| `vietglish.voice` | Selected ElevenLabs voice ID (shared by every language screen, like the two switches) |
+| `<screen>.notes` | The "Who am I talking to?" note, one per language screen (`vietglish.notes`, `hinglish.notes`) |
 | `vietglish.handsFree` | `"1"` or `"0"` |
 | `vietglish.readEnglish` | `"1"` or `"0"` |
 

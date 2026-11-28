@@ -27,8 +27,9 @@ Source: [`app/api/translate/route.ts`](../app/api/translate/route.ts)
 
 ```json
 {
+  "lang": "vietglish",
   "text": "Con ăn cơm chưa?",
-  "direction": "vi-en",
+  "direction": "to-en",
   "context": [
     { "who": "me", "source": "Hello!", "translation": "Dạ, con chào cô ạ!" }
   ],
@@ -38,8 +39,9 @@ Source: [`app/api/translate/route.ts`](../app/api/translate/route.ts)
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
+| `lang` | string | yes | Which language screen is asking: a `slug` from [`lib/languages.ts`](../lib/languages.ts), e.g. `"vietglish"` or `"hinglish"`. Picks the language and its prompt. |
 | `text` | string | yes | The utterance. Surrounding whitespace is trimmed. |
-| `direction` | `"vi-en"` \| `"en-vi"` | yes | `vi-en` for their Vietnamese, `en-vi` for your English. |
+| `direction` | `"to-en"` \| `"from-en"` | yes | `to-en` for their language into English, `from-en` for your English into theirs. |
 | `context` | array of `{ who: "them" \| "me", source, translation }` | no | Earlier turns, oldest first. Only the last 8 are used. |
 | `notes` | string | no | The "Who am I talking to?" note. |
 
@@ -55,7 +57,7 @@ If the connection to Anthropic fails partway through, the stream is aborted with
 
 | Status | When |
 | --- | --- |
-| 400 | `text` missing or empty, or `direction` isn't one of the two values. |
+| 400 | `text` missing or empty, `direction` isn't one of the two values, or `lang` isn't a known screen. |
 | 401 | Anthropic rejected the API key. |
 | 429 | Anthropic rate limit. |
 | 500 | No Anthropic credentials configured. |
@@ -66,7 +68,7 @@ If the connection to Anthropic fails partway through, the stream is aborted with
 ```bash
 curl -N -X POST http://localhost:3000/api/translate \
   -H 'Content-Type: application/json' \
-  -d '{"text":"Have you eaten yet?","direction":"en-vi"}'
+  -d '{"lang":"hinglish","text":"Have you eaten yet?","direction":"from-en"}'
 ```
 
 `-N` turns off curl's buffering so you can watch it stream.
@@ -83,6 +85,7 @@ Source: [`app/api/tts/route.ts`](../app/api/tts/route.ts)
 
 | Parameter | Required | Description |
 | --- | --- | --- |
+| `lang` | yes | Language screen slug, e.g. `vietglish`. Sets the `language_code` sent to ElevenLabs. |
 | `text` | yes | What to say. Cut to 2,000 characters. |
 | `voiceId` | no | ElevenLabs voice ID: 8–64 letters and digits. Falls back to `ELEVENLABS_VOICE_ID`. |
 
@@ -94,7 +97,7 @@ Source: [`app/api/tts/route.ts`](../app/api/tts/route.ts)
 { "text": "...", "model_id": "eleven_v4", "language_code": "vi" }
 ```
 
-`model_id` comes from `ELEVENLABS_MODEL`.
+`model_id` comes from `ELEVENLABS_MODEL`; `language_code` is the screen's language (`vi`, `hi`…).
 
 ### Response
 
@@ -104,7 +107,7 @@ Source: [`app/api/tts/route.ts`](../app/api/tts/route.ts)
 
 | Status | When |
 | --- | --- |
-| 400 | `text` missing, or no valid voice ID (`"Pick a voice first."`). |
+| 400 | `text` missing, `lang` unknown, or no valid voice ID (`"Pick a voice first."`). |
 | 500 | `ELEVENLABS_API_KEY` not set. |
 | 502 | ElevenLabs returned an error. The message includes its status and the start of its reply, for example a missing permission or an unknown voice. |
 
