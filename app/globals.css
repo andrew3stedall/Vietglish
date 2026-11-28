@@ -221,7 +221,23 @@ body {
   min-height: 100%;
   padding: 16px;
 }
+/* A soft edge under the header while there are earlier turns above. */
+.transcript::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  height: 12px;
+  pointer-events: none;
+  background: linear-gradient(rgb(0 0 0 / 0.12), transparent);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.transcript[data-overflow-y]:not([data-at-y-start])::before {
+  opacity: 1;
+}
 .jump {
+  z-index: 2;
   position: absolute;
   bottom: 12px;
   left: 50%;
@@ -283,9 +299,14 @@ body {
 .turn.live {
   border-style: dashed;
   border-width: 2px;
+  border-color: var(--listen);
+}
+.turn.me.live {
+  border-color: var(--primary);
 }
 .turn-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   min-height: 36px;
@@ -621,6 +642,14 @@ body {
 }
 .dialog-actions .spacer {
   flex: 1;
+}
+.dialog-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--ui-radius);
+  background: var(--subtle);
+  color: var(--muted);
+  font-size: 0.95rem;
 }
 .dialog-err {
   margin: 0;

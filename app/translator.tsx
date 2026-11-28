@@ -179,6 +179,8 @@ export function Translator({ slug }: { slug: string }) {
   const [handsFree, setHandsFree] = useState(false);
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // The turn screen readers hear next: the one that most recently finished, failed or not.
+  const [announceId, setAnnounceId] = useState<number | null>(null);
   // A dropped speech-to-text socket reconnects by itself: say so in the status, not as an error.
   const [reconnecting, setReconnecting] = useState(false);
   // The mic was refused or failed to open; nothing retries until the user asks.
@@ -423,6 +425,7 @@ export function Translator({ slug }: { slug: string }) {
 
   const saveSpeaker = async (key: string, edit: SpeakerEdit) => {
     const k = resolveSpeaker(key);
+    if (edit.notThem) notThem(k);
     const sp = speakersRef.current[k];
     if (!sp) return;
     const serverKey = `${pageIdRef.current}:${k}`;
@@ -704,6 +707,7 @@ export function Translator({ slug }: { slug: string }) {
           who === "them" && !reuse && draft.shown && norm(text).startsWith(norm(draft.src)) ? draft.shown : undefined;
         if (reuse) {
           setTurns((ts) => [...ts, { id, who, source: text, translation: reuse, status: "done", speaker }]);
+          setAnnounceId(id);
           if (readEnglishRef.current) speakEnglish(reuse);
           return;
         }
@@ -724,15 +728,21 @@ export function Translator({ slug }: { slug: string }) {
     translate(id, text, who === "them" ? "to-en" : "from-en")
       .then((out) => {
         if (!out || !turnsRef.current.some((t) => t.id === id)) return;
+        setAnnounceId(id);
         // Paused while it was translating: keep the text, don't start talking.
         if (session !== pauseCount.current) return;
         if (who === "me") speakTheirs(out, id);
         else if (readEnglishRef.current) speakEnglish(out);
       })
-      .catch((err: Error) => updateTurn(id, { status: "error", error: err.message }));
+      .catch((err: Error) => {
+        updateTurn(id, { status: "error", error: err.message });
+        setAnnounceId(id);
+      });
   }
 
   const retryTurn = (t: Turn) => {
+    // The Try again button goes away while it translates: keep focus in the conversation.
+    document.querySelector<HTMLElement>(".transcript [data-slot='scroll-area-viewport']")?.focus();
     updateTurn(t.id, { status: "translating", error: undefined, translation: "" });
     runTurn(t.id, t.source, t.who);
   };
@@ -795,12 +805,12 @@ export function Translator({ slug }: { slug: string }) {
 
   // ---- push to talk ------------------------------------------------------
   const startTalking = useCallback(() => {
-    if (!on) return;
+    if (!on || micBlocked) return;
     setError(null);
     interruptPlayback();
     resetDraft();
     setTalking(true);
-  }, [on, interruptPlayback, resetDraft]);
+  }, [on, micBlocked, interruptPlayback, resetDraft]);
   // The talk button works held (release to send) or tapped (tap again to send).
   const pressStart = useRef(0);
   const latched = useRef(false);
@@ -822,7 +832,7 @@ export function Translator({ slug }: { slug: string }) {
     const ours = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (!el || el === document.body) return true;
-      if (el.closest(".talk")) return true;
+      if (el.closest(".talk:not(.stop-playback)")) return true;
       return !el.closest("input, textarea, select, button, a, [contenteditable], [role], [data-slot]");
     };
     const down = (e: KeyboardEvent) => {
@@ -881,11 +891,11 @@ export function Translator({ slug }: { slug: string }) {
         : !micMode
           ? { tone: "off", text: micBlocked ? "Microphone off" : reconnecting ? "Reconnecting…" : "Connecting…" }
           : micMode === "auto"
-            ? { tone: "them", text: "Listening", more: " · both of you" }
+            ? { tone: "them", text: "Listening", more: " to both of you" }
             : { tone: "them", text: `Listening for ${lang.name}` };
 
   const talkLabel = talking ? (tapped ? "Tap to translate" : "Release to translate") : "Talk in English";
-  const lastDone = [...turns].reverse().find((t) => t.status === "done");
+  const announced = turns.find((t) => t.id === announceId && t.status !== "translating");
   const speakerOf = (t: Turn) => (t.speaker ? speakers[resolveSpeaker(t.speaker)] : undefined);
 
   return (
@@ -1002,9 +1012,6 @@ export function Translator({ slug }: { slug: string }) {
         examples={{ name: lang.nameExample, notes: lang.notesPlaceholder }}
         speaker={editing ? (speakers[resolveSpeaker(editing)] ?? null) : null}
         onSave={(edit) => saveSpeaker(editing!, edit)}
-        onNotThem={() => {
-          if (editing) notThem(editing);
-        }}
         onClose={() => setEditing(null)}
       />
 
@@ -1133,7 +1140,7 @@ export function Translator({ slug }: { slug: string }) {
                   </span>
                   <span className="phase listening">
                     <span className="phase-dot" aria-hidden />
-                    Listening…
+                    {heard.lang !== "en" && draft && !talking ? "Live draft" : "Listening…"}
                   </span>
                 </div>
                 {heard.lang !== "en" && draft && !talking ? (
@@ -1157,7 +1164,7 @@ export function Translator({ slug }: { slug: string }) {
         <ScrollAreaScrollbar orientation="vertical">
           <ScrollAreaThumb />
         </ScrollAreaScrollbar>
-        <ScrollAreaScrollToEnd className={cn(buttonVariants({ variant: "outline", size: "sm" }), "jump")}>
+        <ScrollAreaScrollToEnd className={cn(buttonVariants({ variant: "outline", size: "sm" }), "jump h-11")}>
           <ArrowDown aria-hidden />
           Latest
         </ScrollAreaScrollToEnd>
@@ -1173,15 +1180,7 @@ export function Translator({ slug }: { slug: string }) {
         {error && (
           <Alert variant="destructive">
             <AlertCircle aria-hidden />
-            <div className="flex flex-1 flex-col items-start gap-2">
-              <p className="m-0">{error}</p>
-              {micBlocked && (
-                <Button variant="outline" size="sm" className="h-11 bg-card" onClick={retryMic}>
-                  <RotateCcw aria-hidden />
-                  Try microphone again
-                </Button>
-              )}
-            </div>
+            <p className="m-0 flex-1">{error}</p>
             <Button
               variant="ghost"
               size="icon"
@@ -1225,7 +1224,12 @@ export function Translator({ slug }: { slug: string }) {
               <Button variant="outline" size="icon-lg" aria-label="Pause translating" onClick={() => toggleOn(false)}>
                 <Pause aria-hidden />
               </Button>
-              {speaking && !talking ? (
+              {micBlocked ? (
+                <Button size="lg" className="talk" onClick={retryMic}>
+                  <RotateCcw aria-hidden />
+                  Try microphone again
+                </Button>
+              ) : speaking && !talking ? (
                 <Button size="lg" className="talk stop-playback" onClick={interruptPlayback}>
                   <Square aria-hidden />
                   Stop playback
@@ -1273,7 +1277,7 @@ export function Translator({ slug }: { slug: string }) {
                   <Mic aria-hidden />
                   <span className="talk-text">
                     {talkLabel}
-                    {!talking && <small>Tap or hold</small>}
+                    {!talking && <small>{handsFree ? "Or just speak" : "Tap or hold"}</small>}
                   </span>
                 </Button>
               )}
@@ -1283,9 +1287,14 @@ export function Translator({ slug }: { slug: string }) {
       </footer>
 
       <div className="sr-only" aria-live="polite">
-        {lastDone && (
-          <p key={lastDone.id} lang={lastDone.who === "them" ? "en" : lang.code}>
-            {lastDone.who === "me" ? "You" : (speakerLabel(lastDone.speaker) ?? "Them")}: {lastDone.translation}
+        {announced && (
+          <p key={`${announced.id}-${announced.status}`}>
+            {announced.who === "me" ? "You" : (speakerLabel(announced.speaker) ?? "Them")}:{" "}
+            {announced.status === "error" ? (
+              "Couldn't translate this. Try again is on the message."
+            ) : (
+              <span lang={announced.who === "them" ? "en" : lang.code}>{announced.translation}</span>
+            )}
           </p>
         )}
       </div>
