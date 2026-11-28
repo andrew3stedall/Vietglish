@@ -20,10 +20,13 @@ Notes for changing the code.
 │   └── translator.tsx              the whole screen (client component)
 ├── lib/
 │   ├── elevenlabs.ts               base URL + key helpers (server)
+│   ├── utils.ts                    cn(): class-name helper for shadcn/ui components
 │   ├── languages.ts                every supported language and its prompt lines
 │   ├── prompt.ts                   system prompt + message builder
 │   └── scribe.ts                   mic capture + Scribe WebSocket (browser)
+├── components/ui/                  shadcn/ui components, added as needed
 ├── docs/                           this documentation
+├── components.json                 shadcn/ui settings (paths, style, icons)
 ├── .env.example                    template for .env.local
 └── package.json
 ```
@@ -46,6 +49,8 @@ Notes for changing the code.
 | `next`, `react`, `react-dom` | App framework |
 | `@anthropic-ai/sdk` | Claude API client, used server-side only |
 | `@ui-sdk/react`, `@ui-sdk/core` | Unstyled, accessible Switch, Select and Button. Pinned to an exact beta version because the API may still change. |
+| `tailwindcss`, `@tailwindcss/postcss` | Utility classes for shadcn/ui components |
+| `class-variance-authority`, `clsx`, `tailwind-merge`, `lucide-react` | What shadcn/ui components are built from: variants, class merging and icons |
 
 There is no ElevenLabs package. The server calls its REST API with `fetch`, and the browser uses the built-in `WebSocket` for Scribe. ElevenLabs' official SDKs don't expose all the realtime options the app needs, such as language detection in hands-free mode, so calling the API directly gives full control. The trade-off is that changes to ElevenLabs' API need hand edits here.
 
@@ -55,6 +60,7 @@ There is no ElevenLabs package. The server calls its REST API with `fetch`, and 
 - **Errors are user-readable.** Routes return `{ error }` with a message that tells the user what to fix. The screen shows it in the red banner. Log the technical detail with `console.error` on the server.
 - **Stream whenever the user is waiting.** Translations and speech both stream, so the first words show up or play as early as possible.
 - **UI SDK for interactive controls.** Use its components (imported per component, for example `@ui-sdk/react/switch`) and style them through `data-slot` and state attributes like `data-checked` in `globals.css`. Its component docs ship inside the package at `node_modules/@ui-sdk/react/docs/`.
+- **shadcn/ui for styled components.** Its components live as source in `components/ui/`, built on UI SDK parts rather than Radix, and styled with Tailwind. Its token names (`bg-primary`, `text-muted-foreground`…) map to the app's colours in the `@theme inline` block at the top of `globals.css`.
 - **Colors are CSS variables** in `:root` in `globals.css`, defined with `light-dark()` so both themes stay in step.
 
 ## Common changes
