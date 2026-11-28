@@ -14,8 +14,10 @@ export type Language = {
   code: string;
   /** Matches letters that this language uses and English doesn't. Tells the two apart when speech-to-text gives no language tag. */
   letters: RegExp;
-  /** Example for the "Who am I talking to?" box. */
+  /** Example for the "Who am I talking to?" box and a person's notes. */
   notesPlaceholder: string;
+  /** Example name for someone you'd talk to, shown when naming a voice. */
+  nameExample: string;
   /** Language-specific lines of the translation prompt. */
   prompt: {
     /** What speech recognition tends to get wrong in this language. */
@@ -33,6 +35,7 @@ export const LANGUAGES: Language[] = [
     code: "vi",
     letters: /[ăâđêôơưàáạảãằắặẳẵầấậẩẫèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]/i,
     notesPlaceholder: "e.g. my girlfriend's mum, call her cô, I'm cháu",
+    nameExample: "Cô Lan",
     prompt: {
       recognition:
         "Speech recognition makes mistakes, especially missing Vietnamese tone marks, homophones and run-on sentences. Infer what was most likely said from the conversation so far and translate that.",
@@ -47,6 +50,7 @@ export const LANGUAGES: Language[] = [
     code: "hi",
     letters: /[ऀ-ॿ]/,
     notesPlaceholder: "e.g. my partner's grandmother, call her Dadi ji; I'm a man",
+    nameExample: "Dadi ji",
     prompt: {
       recognition:
         "Speech recognition makes mistakes, especially homophones, run-on sentences, and English words mixed into Hindi, which may come out in Devanagari or in Latin letters. Hindi speakers often switch into English mid-sentence; treat the whole utterance as one thought. Infer what was most likely said from the conversation so far and translate that.",

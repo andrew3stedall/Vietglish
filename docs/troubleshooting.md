@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Most problems show up as a red banner at the top of the conversation. Find the message below. For more detail, check the terminal running `npm run dev`, where the server logs the full error.
+Most problems show up as a red banner just above the talk button (failed translations show on their own line, with **Try again**). Find the message below. For more detail, check the terminal running `npm run dev`, where the server logs the full error.
 
 ## Setup and keys
 
@@ -13,7 +13,7 @@ Most problems show up as a red banner at the top of the conversation. Find the m
 | "ELEVENLABS_API_KEY is not set…" | No ElevenLabs key. | Add it to `.env.local` and restart. |
 | "ElevenLabs voices request failed (401)…" | Bad key, or the key lacks the **Voices** read permission. | Check the key's permissions in ElevenLabs → Developers → API keys. |
 | "ElevenLabs refused the speech-to-text token…" | The key lacks the **Speech to Text** permission. | Edit the key's permissions, or create a new key with all three permissions. |
-| "Loading voices…" never changes | `/api/voices` failed, and a banner should say why. | Open http://localhost:3000/api/voices to see the raw error. |
+| "Loading voices…" never changes (settings → Voice for your replies) | `/api/voices` failed, and a banner should say why. | Open http://localhost:3000/api/voices to see the raw error. |
 | "Loading voices…" never changes on a phone or another computer, with no banner, and switches do nothing | `next dev` blocks its scripts for hosts it doesn't trust, so the page never starts. | `*.ts.net` (Tailscale) and private LAN addresses are allowed in `next.config.ts`. For any other hostname, set `DEV_ORIGINS=thathost` in `.env.local`, then restart `npm run dev`. |
 
 ## Microphone and listening
@@ -45,7 +45,7 @@ Most problems show up as a red banner at the top of the conversation. Find the m
 
 | Message or symptom | Cause | Fix |
 | --- | --- | --- |
-| "Pick one of your ElevenLabs voices first." | No voice selected. | Choose one in **My voice**. |
+| "Pick one of your ElevenLabs voices first." | No voice selected. | Choose one in settings (⚙) → **Voice for your replies**. |
 | "ElevenLabs TTS failed (…)" | Unknown voice ID, missing **Text to Speech** permission, quota, or a model/endpoint mismatch. | The message includes ElevenLabs' explanation. If you set `ELEVENLABS_MODEL=eleven_v4_turbo`, try removing it. |
 | Translation appears but nothing plays | The browser blocked autoplay, or the system output is muted. | Click anywhere on the page once (browsers allow audio after you've interacted with a page), and check the volume and output device. |
 | Voice starts slowly | Translation plus speech generation take time before the first sound. | Try `eleven_v4_turbo` and Haiku. See [Development → Starting the voice sooner](development.md#starting-the-voice-sooner). |

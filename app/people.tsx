@@ -68,6 +68,7 @@ export type SpeakerEdit = {
 
 export function SpeakerDialog({
   speakerKey,
+  examples,
   speaker,
   onSave,
   onNotThem,
@@ -75,6 +76,8 @@ export function SpeakerDialog({
 }: {
   /** Which voice the dialog is for; the form resets only when this changes. */
   speakerKey: string | null;
+  /** Placeholder examples in the screen's language. */
+  examples: { name: string; notes: string };
   speaker: Speaker | null;
   onSave: (edit: SpeakerEdit) => Promise<void>;
   onNotThem: () => void;
@@ -139,8 +142,16 @@ export function SpeakerDialog({
         </div>
         <form onSubmit={submit} className="dialog-form">
           <Field className="field">
-            <FieldLabel>Name</FieldLabel>
-            <Input value={name} onValueChange={(v) => setName(v)} placeholder="e.g. Cô Lan" autoComplete="off" />
+            <FieldLabel>
+              Name <span className="font-normal text-muted-foreground">(required)</span>
+            </FieldLabel>
+            <Input
+              value={name}
+              onValueChange={(v) => setName(v)}
+              placeholder={`e.g. ${examples.name}`}
+              autoComplete="off"
+              required
+            />
           </Field>
           <Field className="field">
             <FieldLabel>How to address them</FieldLabel>
@@ -148,7 +159,7 @@ export function SpeakerDialog({
               value={notes}
               onValueChange={(v) => setNotes(v)}
               rows={2}
-              placeholder="e.g. girlfriend's aunt, call her cô, I'm cháu"
+              placeholder={examples.notes}
             />
           </Field>
           {!saved && (
@@ -160,7 +171,7 @@ export function SpeakerDialog({
               <FieldDescription>
                 {enough
                   ? "So they're recognised next time. Saved only on this computer, as a voiceprint (not a recording). Ask them first."
-                  : "Let them speak a little longer to save their voice. You can still name them now."}
+                  : "Name them now. Let them speak a little longer to remember their voice."}
               </FieldDescription>
             </Field>
           )}
@@ -240,7 +251,7 @@ export function MyVoiceStatus({ voice, onForget }: { voice: MyVoice | null; onFo
   return (
     <div className="setting-row">
       <span>
-        <span className="setting-label">Recognise my voice</span>
+        <span className="setting-label">Recognising you in hands-free</span>
         <small>
           {voice.ready
             ? "Knows your voice, so hands-free can tell you apart whatever language you speak."

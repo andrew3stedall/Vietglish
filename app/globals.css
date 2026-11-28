@@ -207,6 +207,11 @@ body {
 }
 .transcript [data-slot="scroll-area-viewport"] {
   height: 100%;
+  border-radius: 12px;
+}
+.transcript [data-slot="scroll-area-viewport"]:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: -3px;
 }
 .transcript [data-slot="scroll-area-content"] {
   display: flex;
@@ -325,16 +330,21 @@ body {
 .main.draft {
   color: var(--muted);
 }
-.pending[data-slot="progress"] {
+.phase-progress[data-slot="progress"] {
+  display: block;
+  width: 26px;
   min-width: 0;
-  width: min(160px, 60%);
-  padding: 14px 0 8px;
 }
-.pending [data-slot="progress-indicator"][data-indeterminate] {
+.phase-progress [data-slot="progress-track"] {
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--brand) 18%, transparent);
+}
+.phase-progress [data-slot="progress-indicator"][data-indeterminate] {
   background: repeating-linear-gradient(
     -45deg,
-    color-mix(in oklab, var(--brand) 45%, transparent) 0 0.3rem,
-    transparent 0.3rem 0.6rem
+    color-mix(in oklab, var(--brand) 70%, transparent) 0 0.2rem,
+    transparent 0.2rem 0.4rem
   );
   background-size: 200% 100%;
   animation: stripes 1s linear infinite;
@@ -373,8 +383,15 @@ body {
   margin: 6px -6px -4px 0;
 }
 .turn-play {
-  height: 44px;
-  margin: -8px -10px -8px auto;
+  position: relative;
+  height: 36px;
+  margin: -4px -6px -4px auto;
+  background: var(--panel);
+}
+.turn-play::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
 }
 .turn-play.playing {
   color: var(--speak);
@@ -498,6 +515,17 @@ body {
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
+.talk-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.15;
+}
+.talk-text small {
+  font-size: 0.85rem;
+  font-weight: 500;
+  opacity: 0.85;
+}
 .talk.stop-playback {
   border-color: var(--speak-fill);
   background: var(--speak-fill);
@@ -517,8 +545,14 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .status .dot,
   .phase-dot,
-  .pending [data-slot="progress-indicator"] {
+  .phase-progress [data-slot="progress-indicator"] {
     animation: none !important;
+  }
+}
+
+@media (max-width: 360px) {
+  .status-more {
+    display: none;
   }
 }
 

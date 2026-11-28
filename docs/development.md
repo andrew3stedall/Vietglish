@@ -61,7 +61,7 @@ The voice states need a microphone and a live conversation, so the dev server ca
 
 | State | Shows |
 | --- | --- |
-| `idle` | Translate mode off, nothing said yet |
+| `idle` | Not started, nothing said yet |
 | `listening` | Hands-free, them mid-sentence with a live draft |
 | `recognising` | A saved person recognised by voice, plus a new voice not yet named |
 | `translating` | Their sentence and your reply both still translating |
@@ -104,6 +104,7 @@ Every language is one entry in `LANGUAGES` in [`lib/languages.ts`](../lib/langua
   code: "ko",                       // ISO 639-1, sent to Scribe and text-to-speech
   letters: /[\uAC00-\uD7A3]/,        // Hangul: tells their sentences from English in hands-free
   notesPlaceholder: "e.g. my partner's mother, call her eomeoni",
+  nameExample: "Eomeoni",          // example name in the People dialog
   prompt: {
     recognition: "Speech recognition makes mistakes, especially ... Infer what was most likely said ...",
     fromEnglish: "English to Korean: write natural spoken Korean. Choose the speech level (존댓말/반말) ...",
@@ -137,7 +138,7 @@ There is no automated test suite. Useful checks:
 - `npm run typecheck`
 - The routes can be tested with `curl`. See the [API reference](api.md). Without keys, each route should return its "not set" message.
 - The audio worklet's resampler can be tested outside a browser by evaluating the `WORKLET` string with stub `AudioWorkletProcessor`, `registerProcessor` and `sampleRate` globals. Feed it a sine wave at 48 kHz and compare the output with a 16 kHz sine. When this was written, the output matched to within 0.0003 at 44.1 and 48 kHz.
-- The real test is a conversation: turn on Translate mode, check both directions, then try hands-free.
+- The real test is a conversation: tap Start translating, check both directions, then try hands-free.
 
 ## Known gaps and assumptions
 
@@ -160,5 +161,5 @@ Other limitations:
 - **Voice recognition thresholds** were tuned on synthesised voices only. Expect to adjust `VOICEPRINT_THRESHOLD` after trying it with real people.
 - **Mic pauses during playback**, so overlapping speech is lost. See the [user guide](user-guide.md#speakers-vs-earbuds).
 - **Short words in hands-free** ("dạ", "ok") can be put on the wrong side.
-- **Hinglish in hands-free:** until the app knows your voice, a Hindi speaker who switches mostly into English mid-sentence may be detected as English and put on your side. Once **Recognise me** shows ✓, sides are decided by voice instead.
+- **Hinglish in hands-free:** until the app knows your voice, a Hindi speaker who switches mostly into English mid-sentence may be detected as English and put on your side. Once settings say the app knows your voice, sides are decided by voice instead.
 - **Your-voice threshold** (`VOICEPRINT_ME_THRESHOLD`, default 0.6) hasn't been tuned on real voices yet. The judging logic and routes were tested with the real model, but only on synthetic tones.

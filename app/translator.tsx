@@ -157,6 +157,8 @@ export function Translator({ slug }: { slug: string }) {
   const lang = getLanguage(slug) ?? DEFAULT_LANGUAGE;
   const NOTES_KEY = notesKey(lang.slug);
   const [on, setOn] = useState(false);
+  /** Started at least once on this screen: off reads "Paused" rather than "Ready". */
+  const [started, setStarted] = useState(false);
   const [talking, setTalking] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   /** The turn whose translation is playing, if it's one of yours. */
@@ -198,6 +200,10 @@ export function Translator({ slug }: { slug: string }) {
   const meKeysRef = useRef<Record<string, boolean>>({});
   // Finished sentences are added in the order they were heard, even if a voice check is slow.
   const turnQueue = useRef<Promise<void>>(Promise.resolve());
+  // Bumped on every pause, so translations still in flight don't start playing afterwards.
+  const pauseCount = useRef(0);
+  // Where focus goes after Start or Pause replaces the button that was pressed.
+  const focusAfter = useRef<"talk" | "start" | null>(null);
   // Development only: `?demo=<state>` shows canned data instead of a live session (see demo.ts).
   const demoRef = useRef(false);
 
@@ -413,11 +419,15 @@ export function Translator({ slug }: { slug: string }) {
     let personId = sp.personId;
     if (personId) {
       // Already saved: update the label, and strengthen the voiceprint with what was heard since.
-      await fetch(`/api/voiceprints/${personId}`, {
+      const r = await fetch(`/api/voiceprints/${personId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: edit.name, notes: edit.notes }),
-      });
+      }).catch(() => null);
+      if (!r?.ok) {
+        const d = await r?.json().catch(() => ({}));
+        throw new Error(d?.error ?? "Couldn't save the changes. Check the app is still running and try again.");
+      }
       if ((sp.seconds ?? 0) >= 2) {
         await fetch("/api/voiceprints", {
           method: "POST",
@@ -558,11 +568,24 @@ export function Translator({ slug }: { slug: string }) {
   );
 
   // ---- audio out ---------------------------------------------------------
+  // Nothing plays while you're holding the talk button: a sentence finished mid-hold waits for release.
+  const releaseWaiters = useRef<(() => void)[]>([]);
+  const untilReleased = () =>
+    talkingRef.current ? new Promise<void>((resolve) => releaseWaiters.current.push(resolve)) : Promise.resolve();
+  useEffect(() => {
+    if (talking) return;
+    const waiting = releaseWaiters.current;
+    releaseWaiters.current = [];
+    waiting.forEach((resolve) => resolve());
+  }, [talking]);
+
   /** Queue something to be spoken. The mic pauses while it plays so it doesn't hear itself. */
   const enqueuePlay = useCallback((play: () => Promise<void>, turnId?: number) => {
     const gen = playGeneration.current;
     playQueue.current = playQueue.current.then(async () => {
       if (gen !== playGeneration.current) return; // interrupted since queued
+      await untilReleased();
+      if (gen !== playGeneration.current) return;
       setSpeaking(true);
       setPlayingId(turnId ?? null);
       try {
@@ -687,9 +710,12 @@ export function Translator({ slug }: { slug: string }) {
 
   /** Translate a turn and speak the result: yours in their language, theirs in English if asked. */
   function runTurn(id: number, text: string, who: "them" | "me") {
+    const session = pauseCount.current;
     translate(id, text, who === "them" ? "to-en" : "from-en")
       .then((out) => {
         if (!out || !turnsRef.current.some((t) => t.id === id)) return;
+        // Paused while it was translating: keep the text, don't start talking.
+        if (session !== pauseCount.current) return;
         if (who === "me") speakTheirs(out, id);
         else if (readEnglishRef.current) speakEnglish(out);
       })
@@ -756,6 +782,7 @@ export function Translator({ slug }: { slug: string }) {
   const latched = useRef(false);
   const [tapped, setTapped] = useState(false);
   const lastKeyUp = useRef(0);
+  const spaceHeld = useRef(false);
   const latch = () => {
     latched.current = true;
     setTapped(true);
@@ -777,10 +804,13 @@ export function Translator({ slug }: { slug: string }) {
     const down = (e: KeyboardEvent) => {
       if (e.code !== "Space" || !on || !ours(e)) return;
       e.preventDefault();
-      if (!e.repeat) startTalking();
+      if (e.repeat) return;
+      spaceHeld.current = true;
+      startTalking();
     };
     const up = (e: KeyboardEvent) => {
-      if (e.code !== "Space" || !talkingRef.current) return;
+      if (e.code !== "Space" || !spaceHeld.current) return;
+      spaceHeld.current = false;
       e.preventDefault();
       lastKeyUp.current = Date.now();
       stopTalking();
@@ -797,7 +827,10 @@ export function Translator({ slug }: { slug: string }) {
 
   const toggleOn = (next: boolean) => {
     setError(null);
+    focusAfter.current = next ? "talk" : "start";
+    if (next) setStarted(true);
     if (!next) {
+      pauseCount.current++;
       interruptPlayback();
       resetDraft();
       setHeard(null);
@@ -806,9 +839,15 @@ export function Translator({ slug }: { slug: string }) {
     setOn(next);
   };
 
+  useEffect(() => {
+    const target = focusAfter.current;
+    focusAfter.current = null;
+    if (target) document.querySelector<HTMLElement>(target === "talk" ? ".talk" : ".start")?.focus();
+  }, [on]);
+
   // ---- render ------------------------------------------------------------
-  const status = !on
-    ? { tone: "off", text: "Paused" }
+  const status: { tone: string; text: string; more?: string } = !on
+    ? { tone: "off", text: started ? "Paused" : "Ready" }
     : talking
       ? { tone: "me", text: micMode === "en" ? "Listening to you" : "Connecting…" }
       : speaking
@@ -816,16 +855,10 @@ export function Translator({ slug }: { slug: string }) {
         : !micMode
           ? { tone: "off", text: error ? "Reconnecting…" : "Connecting…" }
           : micMode === "auto"
-            ? { tone: "them", text: "Listening · both of you" }
+            ? { tone: "them", text: "Listening", more: " · both of you" }
             : { tone: "them", text: `Listening for ${lang.name}` };
 
-  const talkLabel = talking
-    ? tapped
-      ? "Tap to translate"
-      : "Release to translate"
-    : handsFree
-      ? "Speak English"
-      : "Hold to talk";
+  const talkLabel = talking ? (tapped ? "Tap to translate" : "Release to translate") : "Talk in English";
   const lastDone = [...turns].reverse().find((t) => t.status === "done");
   const speakerOf = (t: Turn) => (t.speaker ? speakers[resolveSpeaker(t.speaker)] : undefined);
 
@@ -851,7 +884,7 @@ export function Translator({ slug }: { slug: string }) {
               </DialogClose>
             </div>
             <Field className="field">
-              <FieldLabel>Playback voice</FieldLabel>
+              <FieldLabel>Voice for your replies</FieldLabel>
               <Select
                 items={voices.map((v) => ({ value: v.id, label: v.name }))}
                 value={voiceId}
@@ -927,6 +960,7 @@ export function Translator({ slug }: { slug: string }) {
 
       <SpeakerDialog
         speakerKey={editing ? resolveSpeaker(editing) : null}
+        examples={{ name: lang.nameExample, notes: lang.notesPlaceholder }}
         speaker={editing ? (speakers[resolveSpeaker(editing)] ?? null) : null}
         onSave={(edit) => saveSpeaker(editing!, edit)}
         onNotThem={() => {
@@ -936,7 +970,7 @@ export function Translator({ slug }: { slug: string }) {
       />
 
       <ScrollArea stickToEnd className="transcript">
-        <ScrollAreaViewport role="region" aria-label="Conversation">
+        <ScrollAreaViewport role="region" aria-label="Conversation" tabIndex={0}>
           <ScrollAreaContent>
             {turns.length === 0 && !heard && (
               <div className="empty">
@@ -992,13 +1026,17 @@ export function Translator({ slug }: { slug: string }) {
                     )}
                     {t.status === "translating" && (
                       <span className="phase translating">
-                        <span className="phase-dot" aria-hidden />
+                        <Progress value={null} className="phase-progress" aria-hidden>
+                          <ProgressTrack>
+                            <ProgressIndicator />
+                          </ProgressTrack>
+                        </Progress>
                         Translating…
                       </span>
                     )}
                     {t.who === "me" && t.status === "done" && (
                       <Button
-                        variant="ghost"
+                        variant="outline"
                         size="sm"
                         className={cn("turn-play", playing && "playing")}
                         onClick={() => {
@@ -1024,14 +1062,12 @@ export function Translator({ slug }: { slug: string }) {
                     <p className="main" lang={mainLang}>
                       {t.translation}
                     </p>
-                  ) : (
-                    <Progress value={null} className="pending" aria-label="Translating">
-                      <ProgressTrack>
-                        <ProgressIndicator />
-                      </ProgressTrack>
-                    </Progress>
-                  )}
-                  <p className="source" lang={sourceLang}>
+                  ) : null}
+                  {/* Until the translation arrives, what was said is the thing to read. */}
+                  <p
+                    className={t.status === "translating" && !t.translation && !t.draft ? "main" : "source"}
+                    lang={sourceLang}
+                  >
                     {t.source}
                   </p>
                   {t.status === "error" ? (
@@ -1048,7 +1084,14 @@ export function Translator({ slug }: { slug: string }) {
             {heard && (
               <article className={`turn ${heard.lang === "en" ? "me" : "them"} live`}>
                 <div className="turn-head">
-                  <span className="who">{heard.lang === "en" ? "You" : heard.lang === "them" ? "Them" : "Someone"}</span>
+                  <span className="who">
+                    {/* In hands-free, who's talking isn't settled until the sentence ends. */}
+                    {micMode === "auto" && !talking
+                      ? "Someone"
+                      : heard.lang === "en"
+                        ? "You"
+                        : "Them"}
+                  </span>
                   <span className="phase listening">
                     <span className="phase-dot" aria-hidden />
                     Listening…
@@ -1106,7 +1149,10 @@ export function Translator({ slug }: { slug: string }) {
         <div className="status-row">
           <p className={`status ${status.tone}`} role="status">
             <span className="dot" aria-hidden />
-            <span>{status.text}</span>
+            <span>
+              {status.text}
+              {status.more && <span className="status-more">{status.more}</span>}
+            </span>
           </p>
           <Label className="hands-free">
             Hands-free
@@ -1123,7 +1169,7 @@ export function Translator({ slug }: { slug: string }) {
         </div>
         <div className="actions">
           {!on ? (
-            <Button size="lg" className="flex-1" onClick={() => toggleOn(true)}>
+            <Button size="lg" className="start flex-1" onClick={() => toggleOn(true)}>
               <Mic aria-hidden />
               Start translating
             </Button>
@@ -1178,7 +1224,10 @@ export function Translator({ slug }: { slug: string }) {
                   onContextMenu={(e) => e.preventDefault()}
                 >
                   <Mic aria-hidden />
-                  {talkLabel}
+                  <span className="talk-text">
+                    {talkLabel}
+                    {!talking && <small>Tap or hold</small>}
+                  </span>
                 </Button>
               )}
             </>
