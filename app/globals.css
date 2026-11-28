@@ -112,7 +112,7 @@ body {
   display: flex;
   flex-direction: column;
   height: 100dvh;
-  max-width: 760px;
+  max-width: 640px;
   margin: 0 auto;
 }
 
@@ -125,41 +125,45 @@ body {
   padding: max(12px, env(safe-area-inset-top)) 16px 10px;
   border-bottom: 1px solid var(--line);
 }
-.lang-trigger {
+.heading {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: center;
-  gap: 0;
+  gap: 6px;
+  min-width: 0;
+}
+/* The language pair is the menu button; the wordmark above it is just the heading. */
+.lang-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  max-width: 100%;
   height: auto;
-  min-height: 48px;
-  margin-left: -8px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: 12px;
-  background: none;
-  color: inherit;
+  min-height: 36px;
+  padding: 4px 8px 4px 12px;
+  border: 1px solid var(--ui-input);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
   font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
+}
+.lang-trigger::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
 }
 .lang-trigger:hover,
 .lang-trigger[data-open] {
   background: var(--subtle);
 }
-.lang-pair {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-top: 4px;
-  padding: 3px 6px 3px 10px;
-  border: 1px solid var(--ui-input);
-  border-radius: 999px;
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--text);
-}
-.lang-pair svg {
+.lang-trigger svg {
+  flex: none;
   width: 16px;
   height: 16px;
   color: var(--muted);
@@ -344,6 +348,10 @@ body {
 .phase.speaking {
   color: var(--speak);
 }
+.phase svg {
+  width: 16px;
+  height: 16px;
+}
 .phase-dot {
   width: 8px;
   height: 8px;
@@ -353,10 +361,13 @@ body {
 }
 .main {
   margin: 0;
-  font-size: 1.1875rem;
-  line-height: 1.35;
+  font-size: 1.0625rem;
+  line-height: 1.45;
   font-weight: 500;
   overflow-wrap: anywhere;
+}
+.main:lang(hi) {
+  line-height: 1.6; /* room for Devanagari marks */
 }
 .main.draft {
   font-style: italic;
@@ -386,10 +397,10 @@ body {
   }
 }
 .source {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   color: var(--muted);
-  font-size: 0.9375rem;
-  line-height: 1.4;
+  font-size: 0.875rem;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .turn.live .source:first-of-type {
@@ -423,9 +434,6 @@ body {
   content: "";
   position: absolute;
   inset: -6px -4px;
-}
-.turn-play.playing {
-  color: var(--speak);
 }
 .speaker-name {
   max-width: 11rem;
@@ -500,9 +508,7 @@ body {
   color: var(--muted);
 }
 .status span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .status.them {
   background: var(--listen-soft);
@@ -596,14 +602,7 @@ body {
   }
 }
 
-@media (min-width: 640px) {
-  .status-row,
-  .actions {
-    max-width: 520px;
-    width: 100%;
-    margin: 0 auto;
-  }
-}
+
 
 /* ---- dialogs and sheets ------------------------------------------------ */
 .dialog-backdrop {

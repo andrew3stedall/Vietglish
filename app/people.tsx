@@ -201,8 +201,8 @@ export function SpeakerDialog({
               </Field>
             ) : (
               <p className="dialog-note">
-                Saved for this conversation only. To recognise them next time, let them finish a longer sentence,
-                then tap their name again.
+                This name is only for this chat. To remember their voice, let them speak a little longer, then tap
+                their name again.
               </p>
             ))}
           {err && (
@@ -214,7 +214,7 @@ export function SpeakerDialog({
             <span className="spacer" />
             <DialogClose className={buttonVariants({ variant: "outline" })}>Cancel</DialogClose>
             <Button type="submit" disabled={busy || (!name.trim() && !saved)}>
-              {busy ? "Saving…" : saved ? "Save" : remembering ? "Save name and voice" : "Save name"}
+              {busy ? "Saving…" : saved ? "Save" : remembering ? "Save name and voice" : "Save for this chat"}
             </Button>
           </div>
         </form>

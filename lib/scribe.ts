@@ -613,7 +613,7 @@ export class ScribeListener {
         this.desired = null;
         this.h.onError(
           err.name === "NotAllowedError"
-            ? "Microphone access was blocked. Allow the microphone in your browser's settings for this site, then try again."
+            ? "Microphone blocked. Allow it in your browser's site settings, then try again."
             : `Couldn't open the microphone: ${err.message}`,
         );
       },

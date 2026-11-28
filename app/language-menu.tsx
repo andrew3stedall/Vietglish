@@ -34,18 +34,16 @@ export function LanguageMenu({ current, hasConversation }: { current: Language; 
   return (
     <>
       <Menu>
-        <h1 className="m-0">
-          <MenuTrigger className="lang-trigger" aria-label={`${name}, ${current.name} and English. Change language`}>
-            <span className="lang-brand">
-              {current.brand[0]}
-              <span>{current.brand[1]}</span>
-            </span>
-            <span className="lang-pair">
-              {current.name} + English
-              <ChevronDown aria-hidden />
-            </span>
+        <div className="heading">
+          <h1 className="lang-brand m-0" aria-label={name}>
+            {current.brand[0]}
+            <span>{current.brand[1]}</span>
+          </h1>
+          <MenuTrigger className="lang-trigger" aria-label={`Conversation language: ${current.name} and English. Change`}>
+            {current.name} + English
+            <ChevronDown aria-hidden />
           </MenuTrigger>
-        </h1>
+        </div>
         <MenuContent align="start" className="lang-menu">
           <MenuGroup>
             <MenuGroupLabel>Conversation language</MenuGroupLabel>

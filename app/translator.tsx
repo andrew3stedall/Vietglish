@@ -764,7 +764,7 @@ export function Translator({ slug }: { slug: string }) {
       },
       onError: (msg) => {
         if (msg.startsWith("Lost the connection to speech-to-text")) return setReconnecting(true);
-        if (msg.startsWith("Microphone access was blocked") || msg.startsWith("Couldn't open the microphone"))
+        if (msg.startsWith("Microphone blocked") || msg.startsWith("Couldn't open the microphone"))
           setMicBlocked(true);
         setError(msg);
       },
@@ -887,11 +887,15 @@ export function Translator({ slug }: { slug: string }) {
       ? { tone: "me", text: micMode === "en" ? "Listening to you" : "Connecting…" }
       : speaking
         ? { tone: "speak", text: playingId ? `Speaking ${lang.name}` : "Reading English aloud" }
-        : !micMode
-          ? { tone: "off", text: micBlocked ? "Microphone off" : reconnecting ? "Reconnecting…" : "Connecting…" }
-          : micMode === "auto"
-            ? { tone: "them", text: "Listening", more: " to both of you" }
-            : { tone: "them", text: `Listening for ${lang.name}` };
+        : micBlocked
+          ? { tone: "off", text: "Microphone off" }
+          : reconnecting
+            ? { tone: "off", text: "Reconnecting… wait to speak" }
+            : !micMode
+              ? { tone: "off", text: "Connecting…" }
+              : micMode === "auto"
+                ? { tone: "them", text: "Listening", more: " to both of you" }
+                : { tone: "them", text: `Listening for ${lang.name}` };
 
   const talkLabel = talking ? (tapped ? "Tap to translate" : "Release to translate") : "Reply in English";
   const announced = turns.find((t) => t.id === announceId && t.status !== "translating");
@@ -945,7 +949,7 @@ export function Translator({ slug }: { slug: string }) {
               <FieldDescription>Your replies are spoken in {lang.name} in this voice.</FieldDescription>
             </Field>
             <Field className="field switch-field">
-              <FieldLabel>Read English translations aloud</FieldLabel>
+              <FieldLabel>Read English aloud</FieldLabel>
               <Switch
                 checked={readEnglish}
                 onCheckedChange={(next) => {
@@ -1076,21 +1080,27 @@ export function Translator({ slug }: { slug: string }) {
                             <ProgressIndicator />
                           </ProgressTrack>
                         </Progress>
-                        {t.draft && t.translation.length < t.draft.length ? "Draft · translating…" : "Translating…"}
+                        Translating…
                       </span>
                     )}
-                    {t.who === "me" && t.status === "done" && (
+                    {t.who === "me" && t.status === "done" && playing && (
+                      <span className="phase speaking">
+                        <Volume2 aria-hidden />
+                        Playing
+                      </span>
+                    )}
+                    {t.who === "me" && t.status === "done" && !playing && (
                       <Button
                         variant="outline"
                         size="sm"
-                        className={cn("turn-play", playing && "playing")}
+                        className="turn-play"
                         onClick={() => {
                           interruptPlayback();
-                          if (!playing) speakTheirs(t.translation, t.id);
+                          speakTheirs(t.translation, t.id);
                         }}
                       >
-                        {playing ? <Square aria-hidden /> : <Volume2 aria-hidden />}
-                        {playing ? "Stop" : "Play again"}
+                        <Volume2 aria-hidden />
+                        Play
                       </Button>
                     )}
                   </div>
@@ -1192,14 +1202,15 @@ export function Translator({ slug }: { slug: string }) {
           </Alert>
         )}
         <div className="status-row">
-          <p className={`status ${status.tone}`} role="status">
+          {/* Before the first start the Start button says it all; the status stays for screen readers. */}
+          <p className={cn("status", status.tone, !on && !started && "sr-only")} role="status">
             <span className="dot" aria-hidden />
             <span>
               {status.text}
               {status.more && <span className="status-more">{status.more}</span>}
             </span>
           </p>
-          <Label className="hands-free">
+          <Label className="hands-free ml-auto">
             Hands-free
             <Switch
               checked={handsFree}
