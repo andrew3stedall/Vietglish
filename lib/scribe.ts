@@ -38,6 +38,8 @@ export type FinalMeta = {
   audio: Int16Array | null;
   /** The session's mode. "en" means the talk button was held, so it was certainly you. */
   mode: Mode;
+  /** The last final of its commit (a commit with several speakers arrives as one final per speaker). */
+  last: boolean;
 };
 
 type Handlers = {
@@ -45,6 +47,8 @@ type Handlers = {
   onInterim: (text: string, lang: SpokenLang | null) => void;
   onError: (message: string) => void;
   onActive: (mode: Mode | null) => void;
+  /** A stretch of speech was finalised; its finals follow (after speaker labels, if diarizing). */
+  onCommitted?: (mode: Mode) => void;
   /** Scribe decided two speaker ids are the same person. */
   onSpeakersMerged?: (session: number, from: string, to: string) => void;
 };
@@ -343,6 +347,7 @@ class Session {
       const p = this.slot(seg);
       p.text = clean(msg.text);
       p.needsLang = this.mode === "auto";
+      this.h.onCommitted?.(this.mode);
       this.h.onInterim("", null);
       this.tryEmit(seg);
     } else if (type === "committed_transcript_with_timestamps" && this.mode === "auto") {
@@ -406,17 +411,23 @@ class Session {
         speaker: r?.speaker ?? null,
         audio: r ? this.clip(r.start, r.end) : this.wholeClip(p),
         mode: this.mode,
+        last: true,
       });
       this.lastCut = this.recEnd;
       return;
     }
-    for (const r of runs) {
-      const t = clean(r.text);
-      if (!t) continue;
+    const said = runs.map((r) => ({ ...r, text: clean(r.text) })).filter((r) => r.text);
+    said.forEach((r, i) => {
       // With several people in one commit, Scribe's single language tag can't cover all of them.
-      const lang = this.mode === "auto" ? pickLang(this.language, null, t) : this.mode;
-      this.h.onFinal(t, lang, { session: this.id, speaker: r.speaker, audio: this.clip(r.start, r.end), mode: this.mode });
-    }
+      const lang = this.mode === "auto" ? pickLang(this.language, null, r.text) : this.mode;
+      this.h.onFinal(r.text, lang, {
+        session: this.id,
+        speaker: r.speaker,
+        audio: this.clip(r.start, r.end),
+        mode: this.mode,
+        last: i === said.length - 1,
+      });
+    });
     this.lastCut = this.recEnd;
   }
 
