@@ -144,9 +144,10 @@ export function demoState(name: string, lang: Language): DemoState | null {
         ...base,
         turns: [
           ...convo,
-          { id: 3, who: "me", source: l.m2[0], translation: "", status: "error", error: "Translation failed (HTTP 529): Claude is overloaded. Try again in a moment." },
+          { id: 3, who: "me", source: l.m2[0], translation: "", status: "error", error: "Anthropic rate limit hit, try again in a moment." },
         ],
-        error: "Lost the connection to speech-to-text. Reconnecting…",
+        micMode: null,
+        error: "Lost the connection to speech-to-text (1006). Reconnecting…",
       };
     case "people":
       return { ...base, editing: "1:speaker_0" };

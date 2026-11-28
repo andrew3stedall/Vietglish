@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, ArrowDown, AudioLines, ChevronDown, Ear, Mic, Pause, RotateCcw, Settings2, Square, Volume2, X } from "lucide-react";
+import { AlertCircle, ArrowDown, AudioLines, Ear, Mic, Pause, Pencil, RotateCcw, Settings2, Square, Volume2, X } from "lucide-react";
+import { Label } from "@ui-sdk/react/label";
+import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
 import { Button as ButtonPrimitive } from "@ui-sdk/react/button";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import {
@@ -715,7 +717,11 @@ export function Translator({ slug }: { slug: string }) {
         if (text && lang !== "en" && !talkingRef.current) requestDraftRef.current(text);
       },
       onError: (msg) => setError(msg),
-      onActive: setMicMode,
+      onActive: (mode) => {
+        setMicMode(mode);
+        // Back up after a dropped connection: the "lost the connection" message no longer applies.
+        if (mode) setError((e) => (e?.startsWith("Lost the connection to speech-to-text") ? null : e));
+      },
     }, lang);
     listenerRef.current = l;
     return () => l.release();
@@ -745,7 +751,20 @@ export function Translator({ slug }: { slug: string }) {
     resetDraft();
     setTalking(true);
   }, [on, interruptPlayback, resetDraft]);
-  const stopTalking = useCallback(() => setTalking(false), []);
+  // The talk button works held (release to send) or tapped (tap again to send).
+  const pressStart = useRef(0);
+  const latched = useRef(false);
+  const [tapped, setTapped] = useState(false);
+  const lastKeyUp = useRef(0);
+  const latch = () => {
+    latched.current = true;
+    setTapped(true);
+  };
+  const stopTalking = useCallback(() => {
+    latched.current = false;
+    setTapped(false);
+    setTalking(false);
+  }, []);
 
   // Hold Space to talk, unless Space belongs to whatever has focus (a switch, a menu, a field, a dialog).
   useEffect(() => {
@@ -763,6 +782,7 @@ export function Translator({ slug }: { slug: string }) {
     const up = (e: KeyboardEvent) => {
       if (e.code !== "Space" || !talkingRef.current) return;
       e.preventDefault();
+      lastKeyUp.current = Date.now();
       stopTalking();
     };
     window.addEventListener("keydown", down);
@@ -781,7 +801,7 @@ export function Translator({ slug }: { slug: string }) {
       interruptPlayback();
       resetDraft();
       setHeard(null);
-      setTalking(false);
+      stopTalking();
     }
     setOn(next);
   };
@@ -792,14 +812,20 @@ export function Translator({ slug }: { slug: string }) {
     : talking
       ? { tone: "me", text: micMode === "en" ? "Listening to you" : "Connecting…" }
       : speaking
-        ? { tone: "speak", text: playingId ? `Speaking ${lang.name}` : "Reading English" }
+        ? { tone: "speak", text: playingId ? `Speaking ${lang.name}` : "Reading English aloud" }
         : !micMode
-          ? { tone: "them", text: "Connecting…" }
+          ? { tone: "off", text: error ? "Reconnecting…" : "Connecting…" }
           : micMode === "auto"
-            ? { tone: "them", text: "Listening" }
+            ? { tone: "them", text: "Listening · both of you" }
             : { tone: "them", text: `Listening for ${lang.name}` };
 
-  const talkLabel = talking ? "Release to translate" : handsFree ? "Hold to speak English" : "Hold to talk";
+  const talkLabel = talking
+    ? tapped
+      ? "Tap to translate"
+      : "Release to translate"
+    : handsFree
+      ? "Speak English"
+      : "Hold to talk";
   const lastDone = [...turns].reverse().find((t) => t.status === "done");
   const speakerOf = (t: Turn) => (t.speaker ? speakers[resolveSpeaker(t.speaker)] : undefined);
 
@@ -850,11 +876,8 @@ export function Translator({ slug }: { slug: string }) {
               </Select>
               <FieldDescription>Your replies are spoken in {lang.name} in this voice.</FieldDescription>
             </Field>
-            <label data-slot="label" className="setting-row">
-              <span>
-                <span className="setting-label">Read English to me</span>
-                <small>Also speak their words aloud once translated.</small>
-              </span>
+            <Field className="field switch-field">
+              <FieldLabel>Read English to me</FieldLabel>
               <Switch
                 checked={readEnglish}
                 onCheckedChange={(next) => {
@@ -864,7 +887,8 @@ export function Translator({ slug }: { slug: string }) {
               >
                 <SwitchThumb />
               </Switch>
-            </label>
+              <FieldDescription>Also speak their words aloud once translated.</FieldDescription>
+            </Field>
             <Field className="field">
               <FieldLabel>Who am I talking to?</FieldLabel>
               <Textarea
@@ -960,8 +984,8 @@ export function Translator({ slug }: { slug: string }) {
                         onClick={() => setEditing(resolveSpeaker(t.speaker!))}
                       >
                         {sp.auto && <AudioLines aria-hidden />}
-                        <span>{sp.name || `Speaker ${sp.n}`}</span>
-                        <ChevronDown aria-hidden />
+                        <span className="speaker-name">{sp.name || `Speaker ${sp.n}`}</span>
+                        <Pencil aria-hidden />
                       </ButtonPrimitive>
                     ) : (
                       <span className="who">Them</span>
@@ -972,11 +996,19 @@ export function Translator({ slug }: { slug: string }) {
                         Translating…
                       </span>
                     )}
-                    {playing && (
-                      <span className="phase speaking">
-                        <span className="phase-dot" aria-hidden />
-                        Speaking
-                      </span>
+                    {t.who === "me" && t.status === "done" && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className={cn("turn-play", playing && "playing")}
+                        onClick={() => {
+                          interruptPlayback();
+                          if (!playing) speakTheirs(t.translation, t.id);
+                        }}
+                      >
+                        {playing ? <Square aria-hidden /> : <Volume2 aria-hidden />}
+                        {playing ? "Stop" : "Play again"}
+                      </Button>
                     )}
                   </div>
                   {t.status === "error" ? (
@@ -993,11 +1025,11 @@ export function Translator({ slug }: { slug: string }) {
                       {t.translation}
                     </p>
                   ) : (
-                    <p className="main pending" aria-hidden>
-                      <i />
-                      <i />
-                      <i />
-                    </p>
+                    <Progress value={null} className="pending" aria-label="Translating">
+                      <ProgressTrack>
+                        <ProgressIndicator />
+                      </ProgressTrack>
+                    </Progress>
                   )}
                   <p className="source" lang={sourceLang}>
                     {t.source}
@@ -1007,21 +1039,6 @@ export function Translator({ slug }: { slug: string }) {
                       <Button variant="outline" size="sm" className="h-11" onClick={() => retryTurn(t)}>
                         <RotateCcw aria-hidden />
                         Try again
-                      </Button>
-                    </div>
-                  ) : t.who === "me" && t.status === "done" ? (
-                    <div className="turn-foot">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-11"
-                        onClick={() => {
-                          interruptPlayback();
-                          if (!playing) speakTheirs(t.translation, t.id);
-                        }}
-                      >
-                        {playing ? <Square aria-hidden /> : <Volume2 aria-hidden />}
-                        {playing ? "Stop" : "Play again"}
                       </Button>
                     </div>
                   ) : null}
@@ -1087,11 +1104,11 @@ export function Translator({ slug }: { slug: string }) {
           </Alert>
         )}
         <div className="status-row">
-          <p className={`status ${status.tone}`}>
+          <p className={`status ${status.tone}`} role="status">
             <span className="dot" aria-hidden />
             <span>{status.text}</span>
           </p>
-          <label data-slot="label" className="hands-free">
+          <Label className="hands-free">
             Hands-free
             <Switch
               checked={handsFree}
@@ -1102,7 +1119,7 @@ export function Translator({ slug }: { slug: string }) {
             >
               <SwitchThumb />
             </Switch>
-          </label>
+          </Label>
         </div>
         <div className="actions">
           {!on ? (
@@ -1115,38 +1132,66 @@ export function Translator({ slug }: { slug: string }) {
               <Button variant="outline" size="icon-lg" aria-label="Pause translating" onClick={() => toggleOn(false)}>
                 <Pause aria-hidden />
               </Button>
-              <Button
-                size="lg"
-                className="talk"
-                data-talking={talking ? "" : undefined}
-                aria-pressed={talking}
-                onPointerDown={(e) => {
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  startTalking();
-                }}
-                onPointerUp={stopTalking}
-                onPointerCancel={stopTalking}
-                onLostPointerCapture={stopTalking}
-                onKeyDown={(e) => {
-                  // Enter toggles, for anyone who can't hold a key down.
-                  if (e.key !== "Enter" || e.repeat) return;
-                  e.preventDefault();
-                  if (talkingRef.current) stopTalking();
-                  else startTalking();
-                }}
-                onContextMenu={(e) => e.preventDefault()}
-              >
-                <Mic aria-hidden />
-                {talkLabel}
-              </Button>
+              {speaking && !talking ? (
+                <Button size="lg" className="talk stop-playback" onClick={interruptPlayback}>
+                  <Square aria-hidden />
+                  Stop playback
+                </Button>
+              ) : (
+                <Button
+                  size="lg"
+                  className="talk"
+                  data-talking={talking ? "" : undefined}
+                  aria-pressed={talking}
+                  onPointerDown={(e) => {
+                    if (talkingRef.current && latched.current) {
+                      // Second tap of tap-to-talk: send.
+                      pressStart.current = 0;
+                      return stopTalking();
+                    }
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    pressStart.current = Date.now();
+                    startTalking();
+                  }}
+                  onPointerUp={() => {
+                    if (!pressStart.current) return;
+                    const quick = Date.now() - pressStart.current < 350;
+                    pressStart.current = 0;
+                    // A quick tap keeps listening until the next tap; a hold sends on release.
+                    if (quick && talkingRef.current) latch();
+                    else stopTalking();
+                  }}
+                  onPointerCancel={() => {
+                    pressStart.current = 0;
+                    stopTalking();
+                  }}
+                  onClick={(e) => {
+                    // Keyboard and assistive-tech presses (no pointer): each press toggles.
+                    if (e.detail !== 0 || Date.now() - lastKeyUp.current < 300) return;
+                    if (talkingRef.current) {
+                      stopTalking();
+                    } else {
+                      startTalking();
+                      latch();
+                    }
+                  }}
+                  onContextMenu={(e) => e.preventDefault()}
+                >
+                  <Mic aria-hidden />
+                  {talkLabel}
+                </Button>
+              )}
             </>
           )}
         </div>
       </footer>
 
       <div className="sr-only" aria-live="polite">
-        {status.text}.{" "}
-        {lastDone ? `${lastDone.who === "me" ? "You" : (speakerLabel(lastDone.speaker) ?? "Them")}: ${lastDone.translation}` : ""}
+        {lastDone && (
+          <p key={lastDone.id} lang={lastDone.who === "them" ? "en" : lang.code}>
+            {lastDone.who === "me" ? "You" : (speakerLabel(lastDone.speaker) ?? "Them")}: {lastDone.translation}
+          </p>
+        )}
       </div>
     </main>
   );

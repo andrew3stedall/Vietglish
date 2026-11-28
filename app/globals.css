@@ -19,7 +19,7 @@
   --me-line: light-dark(#f6cdb5, #5a3624);
 
   /* Brand orange. --brand is for text and icons; --primary is a fill under --primary-fg. */
-  --brand: light-dark(#c2410c, #ff7a45);
+  --brand: light-dark(#a9360b, #ff7a45);
   --primary: light-dark(#b9380b, #ff7a45);
   --primary-strong: light-dark(#8f2b08, #ff9466);
   --primary-fg: light-dark(#ffffff, #1a110d);
@@ -29,6 +29,8 @@
   --talk-soft: light-dark(#fde3d4, #3b2216);
   --speak: light-dark(#1f5fc4, #86b5ff);
   --speak-soft: light-dark(#e2ecfc, #172742);
+  --speak-fill: light-dark(#1f5fc4, #86b5ff);
+  --speak-fill-fg: light-dark(#ffffff, #0c1a30);
   --danger: light-dark(#b42318, #ff8a80);
   --danger-soft: light-dark(#fdecea, #3a1918);
 
@@ -38,7 +40,7 @@
   --ui-muted: var(--subtle);
   --ui-muted-foreground: var(--muted);
   --ui-border: var(--line);
-  --ui-input: light-dark(#a59d92, #5d574f);
+  --ui-input: light-dark(#8c8275, #746c61);
   --ui-primary: var(--primary);
   --ui-primary-foreground: var(--primary-fg);
   --ui-destructive: var(--danger);
@@ -135,6 +137,23 @@ body {
 .lang-trigger[data-open] {
   background: var(--subtle);
 }
+.lang-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 3px 6px 3px 10px;
+  border: 1px solid var(--ui-input);
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.lang-pair svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
 .lang-trigger:focus-visible {
   outline: 3px solid var(--brand);
   outline-offset: 2px;
@@ -150,16 +169,7 @@ body {
 .lang-brand span {
   color: var(--brand);
 }
-.lang-brand svg {
-  margin-left: 4px;
-  width: 20px;
-  height: 20px;
-  color: var(--muted);
-}
-.lang-pair {
-  font-size: 0.85rem;
-  color: var(--muted);
-}
+
 [data-slot="menu-content"].lang-menu {
   min-width: 260px;
   padding: 6px;
@@ -315,23 +325,24 @@ body {
 .main.draft {
   color: var(--muted);
 }
-.main.pending {
-  display: flex;
-  gap: 6px;
-  padding: 10px 0;
+.pending[data-slot="progress"] {
+  min-width: 0;
+  width: min(160px, 60%);
+  padding: 14px 0 8px;
 }
-.main.pending i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--muted);
-  animation: pulse 1.2s ease-in-out infinite;
+.pending [data-slot="progress-indicator"][data-indeterminate] {
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in oklab, var(--brand) 45%, transparent) 0 0.3rem,
+    transparent 0.3rem 0.6rem
+  );
+  background-size: 200% 100%;
+  animation: stripes 1s linear infinite;
 }
-.main.pending i:nth-child(2) {
-  animation-delay: 0.2s;
-}
-.main.pending i:nth-child(3) {
-  animation-delay: 0.4s;
+@keyframes stripes {
+  to {
+    background-position: -1.7rem 0;
+  }
 }
 .source {
   margin: 6px 0 0;
@@ -360,6 +371,18 @@ body {
   justify-content: flex-end;
   gap: 8px;
   margin: 6px -6px -4px 0;
+}
+.turn-play {
+  height: 44px;
+  margin: -8px -10px -8px auto;
+}
+.turn-play.playing {
+  color: var(--speak);
+}
+.speaker-name {
+  max-width: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* speaker pills: a colour per voice */
@@ -475,6 +498,11 @@ body {
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
+.talk.stop-playback {
+  border-color: var(--speak-fill);
+  background: var(--speak-fill);
+  color: var(--speak-fill-fg);
+}
 .talk[data-talking] {
   transform: scale(0.97);
   background: var(--primary-strong);
@@ -489,8 +517,17 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .status .dot,
   .phase-dot,
-  .main.pending i {
+  .pending [data-slot="progress-indicator"] {
     animation: none !important;
+  }
+}
+
+@media (max-width: 480px) {
+  .turn {
+    max-width: 92%;
+  }
+  .transcript [data-slot="scroll-area-content"] {
+    gap: 10px;
   }
 }
 
@@ -682,4 +719,39 @@ body {
 :is(.remember-row, .setting-row, .hands-free) > [data-slot="switch"] {
   flex: none;
   margin: 0;
+}
+
+.dialog .dialog-head {
+  position: sticky;
+  top: -20px;
+  z-index: 1;
+  margin: -20px -20px 0;
+  padding: 20px 20px 4px;
+  background: var(--panel);
+}
+.dialog .sticky-actions {
+  position: sticky;
+  bottom: -20px;
+  margin: 0 -20px -20px;
+  padding: 12px 20px 20px;
+  background: var(--panel);
+}
+.dialog[data-presentation="sheet"] .sticky-actions {
+  bottom: calc(-20px - env(safe-area-inset-bottom));
+  padding-bottom: calc(20px + env(safe-area-inset-bottom));
+}
+.field.switch-field {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 2px;
+}
+.switch-field > [data-slot="switch"] {
+  grid-row: 1;
+  grid-column: 2;
+  margin: 0;
+}
+.switch-field > [data-slot="field-description"] {
+  grid-column: 1 / -1;
 }

@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { Field, FieldLabel } from "@ui-sdk/react/field";
+import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
@@ -122,15 +122,20 @@ export function SpeakerDialog({
     <Dialog open={!!speaker} onOpenChange={(open) => !open && onClose()} presentation="auto">
       <DialogBackdrop className="dialog-backdrop" />
       <DialogContent className="dialog" initialFocus="content">
-        <div className="flex flex-col gap-1.5">
-          <DialogTitle className="dialog-title">
-            {speaker?.auto && speaker.name ? `Recognised: ${speaker.name}` : `Who is ${label}?`}
-          </DialogTitle>
-          <DialogDescription className="dialog-desc">
-            {speaker?.auto
-              ? `Matched by voice${speaker.score ? ` (${Math.round(speaker.score * 100)}% sure)` : ""}. Fix the name or notes, or tell the app it got it wrong.`
-              : "Name them so you can tell voices apart. Notes help the translator address them properly."}
-          </DialogDescription>
+        <div className="dialog-head">
+          <div className="flex flex-col gap-1.5">
+            <DialogTitle className="dialog-title">
+              {speaker?.auto && speaker.name ? `Recognised: ${speaker.name}` : `Who is ${label}?`}
+            </DialogTitle>
+            <DialogDescription className="dialog-desc">
+              {speaker?.auto
+                ? "Matched by voice. Fix the name or notes, or tell the app it got it wrong."
+                : "Name them so you can tell voices apart. Notes help the translator address them properly."}
+            </DialogDescription>
+          </div>
+          <DialogClose className={buttonVariants({ variant: "ghost", size: "icon" })} aria-label="Close">
+            <X aria-hidden />
+          </DialogClose>
         </div>
         <form onSubmit={submit} className="dialog-form">
           <Field className="field">
@@ -147,26 +152,24 @@ export function SpeakerDialog({
             />
           </Field>
           {!saved && (
-            <div className="field">
-              <label data-slot="label" className="remember-row">
-                <Switch checked={remember && enough} disabled={!enough} onCheckedChange={setRemember}>
-                  <SwitchThumb />
-                </Switch>
-                Remember their voice
-              </label>
-              <small className="text-sm leading-snug text-muted-foreground">
+            <Field className="field switch-field">
+              <FieldLabel>Remember their voice</FieldLabel>
+              <Switch checked={remember && enough} disabled={!enough} onCheckedChange={setRemember}>
+                <SwitchThumb />
+              </Switch>
+              <FieldDescription>
                 {enough
                   ? "So they're recognised next time. Saved only on this computer, as a voiceprint (not a recording). Ask them first."
-                  : `Hear ${(MIN_SECONDS - heard).toFixed(1)} more seconds of them to remember this voice. You can still name them now.`}
-              </small>
-            </div>
+                  : "Let them speak a little longer to save their voice. You can still name them now."}
+              </FieldDescription>
+            </Field>
           )}
           {err && (
             <p className="dialog-err" role="alert">
               {err}
             </p>
           )}
-          <div className="dialog-actions">
+          <div className="dialog-actions sticky-actions">
             {speaker?.auto && (
               <Button
                 type="button"
@@ -183,7 +186,7 @@ export function SpeakerDialog({
             <span className="spacer" />
             <DialogClose className={buttonVariants({ variant: "outline" })}>Cancel</DialogClose>
             <Button type="submit" disabled={busy || (!name.trim() && !saved)}>
-              {busy ? "Saving…" : "Save"}
+              {busy ? "Saving…" : !saved && !(remember && enough) ? "Save name" : "Save"}
             </Button>
           </div>
         </form>
