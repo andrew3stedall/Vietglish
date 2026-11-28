@@ -130,7 +130,7 @@ export function SpeakerDialog({
   return (
     <Dialog open={!!speaker} onOpenChange={(open) => !open && onClose()} presentation="auto">
       <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog" initialFocus="content">
+      <DialogContent className="dialog">
         <div className="dialog-head">
           <div className="flex flex-col gap-1.5">
             <DialogTitle className="dialog-title">
@@ -153,6 +153,7 @@ export function SpeakerDialog({
             <Button
               type="button"
               variant="outline"
+              size="sm"
               className="self-start"
               onClick={() => {
                 // Stay open with an empty form, so the right name can go straight in.

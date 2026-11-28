@@ -37,7 +37,7 @@ How to use Vietglish in a real conversation. Everything here applies to every la
 | **Language (Vietnamese + English ▾)** | Opens the language menu. Pick another language to switch to its screen (e.g. Hinglish for Hindi, at `/hinglish`). If there's a conversation on screen, the app asks first, because switching starts an empty one. Bookmark a screen's address to open it directly. |
 | <kbd>Space</kbd> | Hold to talk from the keyboard, unless a field, switch or menu has focus. With the talk button focused, <kbd>Enter</kbd> works like a tap. |
 | **Play** | On each of your lines: hear it again. While a line plays it says **Playing**, and the big **Stop playback** button stops it. |
-| **Retry translation** | On a line that couldn't be translated: translate it again. |
+| **Retry translation** | On a line that couldn't be translated (your words stay on it, with the reason underneath): translate it again. |
 | **Speaker tag** | On their lines: name that person, or correct a voice match. See [Several people talking](#several-people-talking). |
 
 **Settings (⚙)** holds what you set once:
@@ -63,7 +63,7 @@ Text is sized like the rest of your phone and follows its text-size setting: And
 | Ready | Not started yet. The mic is off. |
 | Paused | You paused. The mic is off. |
 | Connecting… | Opening a speech-to-text connection. Audio captured during this moment is kept and sent once connected, so you can start talking straight away. |
-| Reconnecting… | The connection dropped; the app reconnects by itself. The talk button waits (greyed, with a progress bar) until speech is getting through again. |
+| Reconnecting… | The connection dropped; the app reconnects by itself. The talk button is greyed out (**When reconnected**) until speech is getting through again. |
 | Microphone off | The browser refused the microphone. Allow it in the site settings, then press **Try microphone again**. |
 | Listening for Vietnamese | Normal mode. Anything said is treated as them speaking Vietnamese. |
 | Listening to both of you | Hands-free mode. Shortened to Listening when the row is too narrow, for example with large text. |

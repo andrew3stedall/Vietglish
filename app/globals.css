@@ -122,14 +122,14 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: max(12px, env(safe-area-inset-top)) 16px 10px;
+  padding: max(8px, env(safe-area-inset-top)) 16px 8px;
   border-bottom: 1px solid var(--line);
 }
 .heading {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
   min-width: 0;
 }
 /* The language pair is the menu button; the wordmark above it is just the heading. */
@@ -283,6 +283,7 @@ body {
   height: 30px;
 }
 .empty strong {
+  text-wrap: balance;
   color: var(--text);
   font-size: 1.0625rem;
 }
@@ -306,11 +307,11 @@ body {
 }
 .turn.live {
   border-style: dashed;
-  border-width: 2px;
-  border-color: var(--listen);
+  border-width: 1.5px;
+  border-color: color-mix(in oklab, var(--listen) 70%, transparent);
 }
 .turn.me.live {
-  border-color: var(--primary);
+  border-color: color-mix(in oklab, var(--primary) 70%, transparent);
 }
 .turn-head {
   display: flex;
@@ -365,9 +366,10 @@ body {
 }
 .main:lang(hi) {
   line-height: 1.6; /* room for Devanagari marks */
+  font-weight: 400; /* Devanagari at 500 reads as bold next to Latin */
 }
-.main.draft {
-  font-style: italic;
+.source:lang(hi) {
+  line-height: 1.65;
 }
 .phase-progress[data-slot="progress"] {
   display: block;
@@ -403,17 +405,24 @@ body {
 .turn.live .source:first-of-type {
   color: var(--text);
 }
+.turn.failed {
+  border-color: color-mix(in oklab, var(--danger) 45%, transparent);
+}
 .turn-error {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 6px;
   color: var(--danger);
-}
-.turn-error strong {
-  font-size: 1rem;
-}
-.turn-error small {
   font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.turn-error svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
 }
 .turn-foot {
   display: flex;
@@ -445,36 +454,39 @@ body {
   align-items: center;
   gap: 4px;
   width: auto;
-  height: 32px;
-  padding: 0 11px;
-  border: 0;
+  height: auto;
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid color-mix(in oklab, var(--spk) 65%, transparent);
   border-radius: 999px;
-  font-size: 0.875rem;
-  font-weight: 650;
-  color: #16120f;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text);
   white-space: nowrap;
-  background: var(--spk, #bbb);
+  /* A tint of the speaker's colour, so it marks the voice without outshouting the sentence. */
+  background: color-mix(in oklab, var(--spk) 30%, var(--them));
   cursor: pointer;
 }
 .speaker::after {
   content: "";
   position: absolute;
-  inset: -6px -4px;
+  inset: -8px -4px;
 }
 .speaker svg {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
 }
 .speaker:focus-visible {
   outline: 3px solid var(--brand);
   outline-offset: 2px;
 }
-.spk-0 { --spk: #f4a261; }
-.spk-1 { --spk: #7fc8a9; }
-.spk-2 { --spk: #8ab4f8; }
+/* Orange is your colour, so it comes last. */
+.spk-0 { --spk: #7fc8a9; }
+.spk-1 { --spk: #8ab4f8; }
+.spk-2 { --spk: #cdb4db; }
 .spk-3 { --spk: #e5989b; }
-.spk-4 { --spk: #cdb4db; }
-.spk-5 { --spk: #e9c46a; }
+.spk-4 { --spk: #e9c46a; }
+.spk-5 { --spk: #f4a261; }
 
 /* ---- dock: status and the main button ---------------------------------- */
 .dock {
@@ -556,6 +568,17 @@ body {
   align-items: flex-start;
   line-height: 1.15;
 }
+.talk-text .hint-fine {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .talk-text .hint-fine {
+    display: inline;
+  }
+  .talk-text .hint-touch {
+    display: none;
+  }
+}
 .talk-text small {
   font-size: 0.8125rem;
   font-weight: 500;
@@ -565,18 +588,6 @@ body {
   border-color: var(--speak-fill);
   background: var(--speak-fill);
   color: var(--speak-fill-fg);
-}
-/* Waiting for speech-to-text to come back: in place, but clearly not ready. */
-.talk[data-waiting] {
-  opacity: 0.6;
-  cursor: progress;
-}
-.talk[data-waiting] .phase-progress [data-slot="progress-track"] {
-  background: color-mix(in oklab, currentColor 25%, transparent);
-}
-.talk[data-waiting] .phase-progress [data-slot="progress-indicator"][data-indeterminate] {
-  background: repeating-linear-gradient(-45deg, currentColor 0 0.2rem, transparent 0.2rem 0.4rem);
-  background-size: 200% 100%;
 }
 .talk[data-talking] {
   transform: scale(0.97);
@@ -597,7 +608,17 @@ body {
   }
 }
 
+.status-hint {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  text-align: right;
+}
 @container (max-width: 22rem) {
+  .status-hint {
+    display: none;
+  }
   .status-more {
     position: absolute;
     width: 1px;
@@ -630,6 +651,13 @@ body {
   border-radius: 20px;
   font-size: 0.9375rem;
 }
+/* While there's more below, a soft shadow sits on the bottom edge (it's covered once scrolled to the end). */
+:is([data-slot="dialog-content"]).dialog {
+  background:
+    linear-gradient(transparent, var(--panel) 60%) center bottom / 100% 40px no-repeat local,
+    radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.22), transparent) center bottom / 100% 16px no-repeat scroll,
+    var(--panel);
+}
 .dialog[data-presentation="sheet"] {
   width: 100%;
   max-height: 92dvh;
@@ -637,11 +665,13 @@ body {
 }
 .dialog-title {
   margin: 0;
+  text-wrap: balance;
   font-size: 1.0625rem;
   font-weight: 700;
 }
 .dialog-desc {
   margin: 0;
+  text-wrap: pretty;
   color: var(--muted);
   font-size: 0.875rem;
   line-height: 1.45;

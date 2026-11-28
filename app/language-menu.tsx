@@ -56,7 +56,7 @@ export function LanguageMenu({ current, hasConversation }: { current: Language; 
               }}
             >
               {LANGUAGES.map((l) => (
-                <MenuRadioItem key={l.slug} value={l.slug} className="lang-item">
+                <MenuRadioItem key={l.slug} value={l.slug} className="lang-item" closeOnSelect>
                   <MenuItemIndicator />
                   {l.name}
                 </MenuRadioItem>

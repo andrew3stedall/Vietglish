@@ -141,7 +141,7 @@ const ONLY_TWO_KEY = "vietglish.onlyTwo"; // on unless set to "0"
 
 /** Service errors in words that say what to do; anything else is shown as it came. */
 function friendlyError(msg?: string) {
-  if (msg && /rate.?limit|overloaded|\b(429|529)\b/i.test(msg)) return "Translation is busy. Try again in a moment.";
+  if (msg && /rate.?limit|overloaded|\b(429|529)\b/i.test(msg)) return "The translator is busy, try again in a moment.";
   return msg;
 }
 
@@ -1062,7 +1062,7 @@ export function Translator({ slug }: { slug: string }) {
               const mainLang = t.who === "them" ? "en" : lang.code;
               const sourceLang = t.who === "them" ? lang.code : "en";
               return (
-                <article key={t.id} className={`turn ${t.who}`}>
+                <article key={t.id} className={cn("turn", t.who, t.status === "error" && "failed")}>
                   <div className="turn-head">
                     {t.who === "me" ? (
                       <span className="who">You</span>
@@ -1115,10 +1115,15 @@ export function Translator({ slug }: { slug: string }) {
                     )}
                   </div>
                   {t.status === "error" ? (
-                    <div className="turn-error">
-                      <strong>Couldn&apos;t translate this.</strong>
-                      <small>{friendlyError(t.error)}</small>
-                    </div>
+                    <>
+                      <p className="main" lang={sourceLang}>
+                        {t.source}
+                      </p>
+                      <p className="turn-error">
+                        <AlertCircle aria-hidden />
+                        <span>Couldn&apos;t translate. {friendlyError(t.error)}</span>
+                      </p>
+                    </>
                   ) : t.status === "translating" && t.draft && t.translation.length < t.draft.length ? (
                     <p className="main draft" lang={mainLang}>
                       {t.draft}
@@ -1129,12 +1134,14 @@ export function Translator({ slug }: { slug: string }) {
                     </p>
                   ) : null}
                   {/* Until the translation arrives, what was said is the thing to read. */}
-                  <p
-                    className={t.status === "translating" && !t.translation && !t.draft ? "main" : "source"}
-                    lang={sourceLang}
-                  >
-                    {t.source}
-                  </p>
+                  {t.status !== "error" && (
+                    <p
+                      className={t.status === "translating" && !t.translation && !t.draft ? "main" : "source"}
+                      lang={sourceLang}
+                    >
+                      {t.source}
+                    </p>
+                  )}
                   {t.status === "error" ? (
                     <div className="turn-foot">
                       <Button variant="outline" size="sm" className="h-11" onClick={() => retryTurn(t)}>
@@ -1200,15 +1207,17 @@ export function Translator({ slug }: { slug: string }) {
           <Alert variant="destructive">
             <AlertCircle aria-hidden />
             <p className="m-0 flex-1">{error}</p>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="-my-2.5 -mr-3 text-destructive"
-              aria-label="Dismiss"
-              onClick={() => setError(null)}
-            >
-              <X aria-hidden />
-            </Button>
+            {!micBlocked && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="-my-2.5 -mr-3 text-destructive"
+                aria-label="Dismiss"
+                onClick={() => setError(null)}
+              >
+                <X aria-hidden />
+              </Button>
+            )}
           </Alert>
         )}
         <div className="status-row">
@@ -1223,6 +1232,7 @@ export function Translator({ slug }: { slug: string }) {
               {status.more && <span className="status-more">{status.more}</span>}
             </span>
           </p>
+          {!on && !started && <p className="status-hint">Works out who&apos;s talking</p>}
           <Label className="hands-free ml-auto">
             Hands-free
             <Switch
@@ -1253,13 +1263,12 @@ export function Translator({ slug }: { slug: string }) {
                   Try microphone again
                 </Button>
               ) : reconnecting && !talking ? (
-                <Button size="lg" className="talk" aria-disabled="true" data-waiting="">
-                  <Progress value={null} className="phase-progress" aria-hidden>
-                    <ProgressTrack>
-                      <ProgressIndicator />
-                    </ProgressTrack>
-                  </Progress>
-                  Reconnecting…
+                <Button size="lg" className="talk" disabled focusableWhenDisabled>
+                  <Mic aria-hidden />
+                  <span className="talk-text">
+                    Reply in English
+                    <small>When reconnected</small>
+                  </span>
                 </Button>
               ) : speaking && !talking ? (
                 <Button size="lg" className="talk stop-playback" onClick={interruptPlayback}>
@@ -1271,6 +1280,7 @@ export function Translator({ slug }: { slug: string }) {
                   size="lg"
                   className="talk"
                   data-record=""
+                  aria-keyshortcuts="Space"
                   data-talking={talking ? "" : undefined}
                   aria-pressed={talking}
                   onPointerDown={(e) => {
@@ -1310,7 +1320,12 @@ export function Translator({ slug }: { slug: string }) {
                   <Mic aria-hidden />
                   <span className="talk-text">
                     {talkLabel}
-                    {!talking && <small>Tap or hold</small>}
+                    {!talking && (
+                      <small>
+                        <span className="hint-touch">Tap or hold</span>
+                        <span className="hint-fine">Click, or hold Space</span>
+                      </small>
+                    )}
                   </span>
                 </Button>
               )}
