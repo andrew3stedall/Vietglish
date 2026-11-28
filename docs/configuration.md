@@ -60,7 +60,7 @@ These are set in code ([`lib/scribe.ts`](../lib/scribe.ts)), not environment var
 | Audio format | 16 kHz mono PCM (`pcm_16000`) | Scribe's default. The browser's mic is resampled in an audio worklet. |
 | Chunk size | 100 ms | Small enough for live partial text. |
 | Commit strategy | `vad` | Scribe decides a sentence has ended when there's a pause. |
-| Language | The screen's language (`vi`, `hi`…) normally, `en` while the button is held, auto-detect in hands-free | See [Architecture → Listening modes](architecture.md#listening-modes). |
+| Language | The screen's language (`vi`, `hi`…) normally, `en` while the button is held, auto-detect in hands-free. With **Only … + English** on, `secondary_languages` narrows detection to the screen's language and English. | See [Architecture → Listening modes](architecture.md#listening-modes). |
 | Buffer while connecting | up to 15 s | Audio captured before a connection is ready is queued, not lost. |
 
 Scribe also accepts VAD tuning parameters (`vad_silence_threshold_secs`, `vad_threshold`, `min_speech_duration_ms`, `min_silence_duration_ms`). The app leaves them at ElevenLabs' defaults, which aren't documented. If sentences are cut too early or finish too slowly, add them to the query string in `Session.connect()` in `lib/scribe.ts`.
@@ -71,10 +71,11 @@ Saved in `localStorage` for this site only:
 
 | Key | Value |
 | --- | --- |
-| `vietglish.voice` | Selected ElevenLabs voice ID (shared by every language screen, like the two switches) |
+| `vietglish.voice` | Selected ElevenLabs voice ID (shared by every language screen, like the switches) |
 | `<screen>.notes` | The "Who am I talking to?" note, one per language screen (`vietglish.notes`, `hinglish.notes`) |
 | `vietglish.handsFree` | `"1"` or `"0"` |
 | `vietglish.readEnglish` | `"1"` or `"0"` |
+| `vietglish.onlyTwo` | `"0"` turns **Only … + English** off; anything else (or unset) leaves it on |
 
 The conversation itself is never saved. If `localStorage` is unavailable (some private windows), the app still works and simply forgets these between visits.
 

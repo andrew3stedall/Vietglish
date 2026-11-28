@@ -6,7 +6,13 @@
 //   "en"   - expect English (you, while holding the talk button)
 //   "auto" - hands-free: Scribe detects the language of each sentence
 // Switching mode finishes the old session (its last sentence still comes through) and
-// opens a new one. Audio captured while the new socket connects is queued, not lost.
+// opens a new one.
+//
+// "Only <language> + English" (onlyTwo, on by default) narrows Scribe's language guess to those
+// two through secondary_languages. language_code alone is only a hint: with it set to Vietnamese,
+// Scribe still writes out other languages it thinks it hears. Within those two, Scribe's tag is
+// unreliable on short English ("Ok, sure." comes back tagged vi), so hands-free then decides the
+// side from the text instead. Audio captured while the new socket connects is queued, not lost.
 //
 // Exception: the session listening to *them* ("them" or "auto") is parked rather than closed
 // while you hold the talk button or while the voice plays. A parked session is fed silence
@@ -111,7 +117,7 @@ function toBase64(buf: ArrayBuffer) {
 
 type Lang = Pick<Language, "code" | "letters">;
 
-/** Best guess at a transcript's language from Scribe's tag, falling back to the text itself. */
+/** Best guess at a transcript's language from Scribe's tag (when given), falling back to the text itself. */
 function pickLang(lang: Lang, code: string | null | undefined, text: string): SpokenLang {
   // Scribe sends ISO 639-3 ("vie", "hin", "eng"), which starts with the 639-1 code.
   const c = (code ?? "").toLowerCase();
@@ -236,6 +242,8 @@ class Session {
   constructor(
     readonly mode: Mode,
     private language: Lang,
+    /** Only their language and English (see the top of this file). */
+    private onlyTwo: boolean,
     private tokens: TokenPool,
     private h: Handlers,
     private onDead: (s: Session) => void,
@@ -244,8 +252,12 @@ class Session {
   }
 
   private lang(text: string, code?: string | null): SpokenLang {
-    return this.mode === "auto" ? pickLang(this.language, code, text) : this.mode;
+    if (this.mode !== "auto") return this.mode;
+    return pickLang(this.language, this.restricted ? null : code, text);
   }
+
+  /** Whether this socket was opened with secondary_languages (Scribe v3 only). */
+  private restricted = false;
 
   private async connect() {
     let tok: Token;
@@ -266,11 +278,19 @@ class Session {
     // Speaker labels for their side. Only scribe_v3_live supports it; other models reject the socket.
     this.diarize = this.mode !== "en" && tok.diarize !== false && tok.model.startsWith("scribe_v3");
     if (this.diarize) q.set("diarize", "true");
+    // secondary_languages is a Scribe v3 option; don't risk other models rejecting the socket.
+    this.restricted = this.onlyTwo && this.mode !== "en" && tok.model.startsWith("scribe_v3");
     if (this.mode === "auto") {
       q.set("include_language_detection", "true");
       q.set("include_timestamps", "true");
+      // Neither one primary: with a primary, noisy short English gets bent toward it ("Ok, cho").
+      if (this.restricted) {
+        q.append("secondary_languages", this.language.code);
+        q.append("secondary_languages", "en");
+      }
     } else {
       q.set("language_code", this.mode === "en" ? "en" : this.language.code);
+      if (this.restricted) q.append("secondary_languages", "en");
     }
 
     const ws = new WebSocket(`${WS_URL}?${q}`);
@@ -533,7 +553,23 @@ export class ScribeListener {
     private h: Handlers,
     /** Their language; you always speak English. */
     private language: Lang,
+    /** Only listen for their language and English. */
+    private onlyTwo = true,
   ) {}
+
+  /** Switch "only their language + English" on or off; reconnects whatever is listening. */
+  setOnlyTwo(onlyTwo: boolean) {
+    if (this.onlyTwo === onlyTwo) return;
+    this.onlyTwo = onlyTwo;
+    this.parked?.finish();
+    this.parked = null;
+    const s = this.session;
+    if (!s) return; // a session still being set up reads the new value when it starts
+    this.session = null;
+    s.finish();
+    this.h.onActive(null);
+    if (this.desired) this.startSession(this.desired);
+  }
 
   /** Which language to listen for, or null to pause. */
   set(mode: Mode | null) {
@@ -595,7 +631,7 @@ export class ScribeListener {
   }
 
   private startSession(mode: Mode) {
-    const s = new Session(mode, this.language, this.tokens, this.h, (dead) => {
+    const s = new Session(mode, this.language, this.onlyTwo, this.tokens, this.h, (dead) => {
       if (this.parked === dead) this.parked = null; // reconnect fresh when it's needed again
       if (this.session !== dead) return;
       // The current session dropped on its own: reconnect with backoff.

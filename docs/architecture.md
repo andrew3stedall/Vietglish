@@ -152,12 +152,14 @@ stateDiagram-v2
 
 | Mode | Scribe query parameters | Transcript event used | Language of the result |
 | --- | --- | --- | --- |
-| `"them"` | `language_code=` the screen's code (`vi`, `hi`…) | `committed_transcript` | Always their language → "Them" |
+| `"them"` | `language_code=` the screen's code (`vi`, `hi`…), plus `secondary_languages=en` with **Only … + English** on | `committed_transcript` | Always their language → "Them" |
 | `"en"` | `language_code=en` | `committed_transcript` | Always English → "You" |
-| `"auto"` | `include_language_detection=true&include_timestamps=true` | `committed_transcript_with_timestamps` | From its `language_code`. If that's missing or another language, the text is checked for the language's own letters (`letters` in `lib/languages.ts`: Vietnamese tone marks, Devanagari…), and any other non-Latin script also counts as them (e.g. Hindi heard as Urdu). |
+| `"auto"` | `include_language_detection=true&include_timestamps=true`, plus `secondary_languages=<code>&secondary_languages=en` (no `language_code`) with **Only … + English** on | `committed_transcript_with_timestamps` | From its `language_code`, except with **Only … + English** on, where the tag is ignored and only the text is used (see below). If the tag is missing or another language, the text is checked for the language's own letters (`letters` in `lib/languages.ts`: Vietnamese tone marks, Devanagari…), and any other non-Latin script also counts as them (e.g. Hindi heard as Urdu). |
 | `null` | no session | — | Mic stays open but audio is dropped |
 
 Every session uses `model_id` from the server (default `scribe_v3_live`), `audio_format=pcm_16000` and `commit_strategy=vad`.
+
+`secondary_languages` is only sent on Scribe v3 models. `language_code` on its own is just a hint: with it set to `vi`, Scribe still writes Chinese audio out in Chinese. `secondary_languages` limits which language Scribe *decides* it heard to the ones listed, which is what stops unclear Vietnamese being heard as something else. Within those two the tag is unreliable on short English ("Ok, sure." comes back tagged `vi`), so hands-free decides from the text instead. Auto mode lists both languages with neither as `language_code`, because a primary bends noisy short English toward it ("Ok, cool." became "Ok, cho." with `language_code=vi`). `ScribeListener.setOnlyTwo()` reconnects the current session when the switch changes.
 
 ## Inside `lib/scribe.ts`
 
