@@ -287,7 +287,9 @@ class Session {
     };
     ws.onclose = (ev) => {
       if (!this.finishing && !this.closed && !this.quiet && ev.code !== 1000) {
-        this.h.onError(`Speech-to-text connection closed (${ev.code}${ev.reason ? `: ${ev.reason}` : ""}).`);
+        this.h.onError(
+          `Lost the connection to speech-to-text (${ev.code}${ev.reason ? `: ${ev.reason}` : ""}). Reconnecting…`,
+        );
       }
       this.die();
     };

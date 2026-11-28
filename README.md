@@ -2,16 +2,16 @@
 
 A live interpreter for talking face to face with someone who speaks Vietnamese. It runs on your own computer at `localhost`.
 
-- **Them:** turn on **Translate mode**. The app listens for Vietnamese and shows each sentence in English as they speak.
-- **You:** hold the big button (or hold <kbd>Space</kbd>) and speak English. When you let go, it is translated into Vietnamese and spoken aloud in **your own ElevenLabs voice**.
+- **Them:** tap **Start translating**. The app listens for Vietnamese and shows each sentence in English as they speak.
+- **You:** hold the big button (or tap it, or hold <kbd>Space</kbd>) and speak English. When you let go, it is translated into Vietnamese and spoken aloud in **your own ElevenLabs voice**.
 - **Hands-free:** flip the switch and nobody has to hold anything. Once the app has learned your voice from the times you held the button, your voice decides which side a sentence is on. Until then, its language does.
-- **Other languages:** tap the name at the top to switch screens. **Hinglish** (`/hinglish`) does the same for Hindi; more languages are one entry each in `lib/languages.ts`.
+- **Other languages:** tap the language pair at the top to switch screens. **Hinglish** (`/hinglish`) does the same for Hindi; more languages are one entry each in `lib/languages.ts`.
 - **Groups:** each Vietnamese speaker gets their own tag. Save someone's voice once and the app recognises them by name next time, using a voice model that runs on your computer.
 
 | Piece | Used for |
 | --- | --- |
 | [Next.js](https://nextjs.org) 16 + React 19 | The app and its small local server |
-| [UI SDK](https://github.com/vercel-labs/ui) (`@ui-sdk/react`) | Switches, voice picker and the talk button |
+| [UI SDK](https://github.com/vercel-labs/ui) (`@ui-sdk/react`) + [shadcn/ui](https://ui.shadcn.com) with Tailwind | Buttons, switches, menus, sheets and dialogs |
 | [ElevenLabs Scribe](https://elevenlabs.io/docs/api-reference/speech-to-text/v-1-speech-to-text-realtime) realtime | Speech-to-text |
 | [Claude](https://platform.claude.com) (Anthropic API) | Translation |
 | [ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-speech/stream) text-to-speech | Speaking Vietnamese in your voice |
@@ -27,7 +27,7 @@ cp .env.example .env.local   # add ANTHROPIC_API_KEY and ELEVENLABS_API_KEY
 npm run dev
 ```
 
-Open http://localhost:3000, allow the microphone, pick your voice and turn on **Translate mode**.
+Open http://localhost:3000, allow the microphone, pick your voice in settings (⚙) and tap **Start translating**.
 
 ## Documentation
 

@@ -1,8 +1,34 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button } from "@ui-sdk/react/button";
+import { AlertCircle, ArrowDown, AudioLines, Ear, Mic, Pause, Pencil, RotateCcw, Settings2, Square, Volume2, X } from "lucide-react";
+import { Label } from "@ui-sdk/react/label";
+import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
+import { Button as ButtonPrimitive } from "@ui-sdk/react/button";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from "@ui-sdk/react/dialog";
+import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
+import { Textarea } from "@ui-sdk/react/textarea";
+import {
+  ScrollArea,
+  ScrollAreaContent,
+  ScrollAreaScrollbar,
+  ScrollAreaScrollToEnd,
+  ScrollAreaThumb,
+  ScrollAreaViewport,
+} from "@ui-sdk/react/scroll-area";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Alert } from "@/components/ui/alert";
+import { ConfirmButton } from "@/components/ui/confirm";
+import { cn } from "@/lib/utils";
 import {
   Select,
   SelectContent,
@@ -131,8 +157,12 @@ export function Translator({ slug }: { slug: string }) {
   const lang = getLanguage(slug) ?? DEFAULT_LANGUAGE;
   const NOTES_KEY = notesKey(lang.slug);
   const [on, setOn] = useState(false);
+  /** Started at least once on this screen: off reads "Paused" rather than "Ready". */
+  const [started, setStarted] = useState(false);
   const [talking, setTalking] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  /** The turn whose translation is playing, if it's one of yours. */
+  const [playingId, setPlayingId] = useState<number | null>(null);
   const [micMode, setMicMode] = useState<Mode | null>(null);
   const [heard, setHeard] = useState<{ text: string; lang: SpokenLang | null } | null>(null);
   const [draft, setDraft] = useState("");
@@ -159,7 +189,6 @@ export function Translator({ slug }: { slug: string }) {
   const playGeneration = useRef(0);
   const stopCurrent = useRef<(() => void) | null>(null);
   const nextId = useRef(1);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
   const draftRef = useRef<DraftState>(emptyDraft());
   const talkingRef = useRef(false);
   const speakersRef = useRef<Record<string, Speaker>>({});
@@ -171,6 +200,12 @@ export function Translator({ slug }: { slug: string }) {
   const meKeysRef = useRef<Record<string, boolean>>({});
   // Finished sentences are added in the order they were heard, even if a voice check is slow.
   const turnQueue = useRef<Promise<void>>(Promise.resolve());
+  // Bumped on every pause, so translations still in flight don't start playing afterwards.
+  const pauseCount = useRef(0);
+  // Where focus goes after Start or Pause replaces the button that was pressed.
+  const focusAfter = useRef<"talk" | "start" | null>(null);
+  // Development only: `?demo=<state>` shows canned data instead of a live session (see demo.ts).
+  const demoRef = useRef(false);
 
   turnsRef.current = turns;
   voiceIdRef.current = voiceId;
@@ -187,12 +222,45 @@ export function Translator({ slug }: { slug: string }) {
     setReadEnglish(load(READ_EN_KEY) === "1");
     setHandsFree(load(HANDS_FREE_KEY) === "1");
     audioRef.current = new Audio();
+    const audio = audioRef.current;
+    const stopAudio = () => {
+      playGeneration.current++;
+      audio.pause();
+      if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
+    };
+    const demo =
+      process.env.NODE_ENV === "development" ? new URLSearchParams(window.location.search).get("demo") : null;
+    if (demo) {
+      demoRef.current = true;
+      void import("./demo").then(({ demoState }) => {
+        const d = demoState(demo, lang);
+        if (!d) return setError(`Unknown demo state "${demo}".`);
+        speakersRef.current = d.speakers;
+        setSpeakers(d.speakers);
+        setPeople(d.people);
+        setMyVoice(d.myVoice);
+        setVoices(d.voices);
+        setVoiceId(d.voices[0]?.id ?? null);
+        setHandsFree(d.handsFree);
+        setOn(d.on);
+        setTalking(d.talking);
+        setSpeaking(d.speaking);
+        setPlayingId(d.playingId);
+        setMicMode(d.micMode);
+        setHeard(d.heard);
+        setDraft(d.draft);
+        nextId.current = d.turns.length + 1;
+        setTurns(d.turns);
+        setEditing(d.editing);
+        setError(d.error);
+      });
+      return stopAudio;
+    }
     fetchPeople().then(setPeople, () => {
       /* voice recognition is optional */
     });
     fetchMyVoice().then(setMyVoice, () => {});
 
-    const audio = audioRef.current;
     fetch("/api/voices")
       .then(async (r) => {
         const data = await r.json();
@@ -210,16 +278,8 @@ export function Translator({ slug }: { slug: string }) {
       })
       .catch((err: Error) => setError(err.message));
     // Switching language unmounts this screen; don't keep talking over the next one.
-    return () => {
-      playGeneration.current++;
-      audio.pause();
-      if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
-    };
+    return stopAudio;
   }, []);
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [turns, heard, draft]);
 
   // ---- turns -------------------------------------------------------------
   const updateTurn = useCallback((id: number, patch: Partial<Turn>) => {
@@ -359,11 +419,15 @@ export function Translator({ slug }: { slug: string }) {
     let personId = sp.personId;
     if (personId) {
       // Already saved: update the label, and strengthen the voiceprint with what was heard since.
-      await fetch(`/api/voiceprints/${personId}`, {
+      const r = await fetch(`/api/voiceprints/${personId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: edit.name, notes: edit.notes }),
-      });
+      }).catch(() => null);
+      if (!r?.ok) {
+        const d = await r?.json().catch(() => ({}));
+        throw new Error(d?.error ?? "Couldn't save the changes. Check the app is still running and try again.");
+      }
       if ((sp.seconds ?? 0) >= 2) {
         await fetch("/api/voiceprints", {
           method: "POST",
@@ -504,24 +568,39 @@ export function Translator({ slug }: { slug: string }) {
   );
 
   // ---- audio out ---------------------------------------------------------
+  // Nothing plays while you're holding the talk button: a sentence finished mid-hold waits for release.
+  const releaseWaiters = useRef<(() => void)[]>([]);
+  const untilReleased = () =>
+    talkingRef.current ? new Promise<void>((resolve) => releaseWaiters.current.push(resolve)) : Promise.resolve();
+  useEffect(() => {
+    if (talking) return;
+    const waiting = releaseWaiters.current;
+    releaseWaiters.current = [];
+    waiting.forEach((resolve) => resolve());
+  }, [talking]);
+
   /** Queue something to be spoken. The mic pauses while it plays so it doesn't hear itself. */
-  const enqueuePlay = useCallback((play: () => Promise<void>) => {
+  const enqueuePlay = useCallback((play: () => Promise<void>, turnId?: number) => {
     const gen = playGeneration.current;
     playQueue.current = playQueue.current.then(async () => {
       if (gen !== playGeneration.current) return; // interrupted since queued
+      await untilReleased();
+      if (gen !== playGeneration.current) return;
       setSpeaking(true);
+      setPlayingId(turnId ?? null);
       try {
         await play();
       } finally {
         stopCurrent.current = null;
         setSpeaking(false);
+        setPlayingId(null);
       }
     });
   }, []);
 
   /** Speak a translation in their language, in your ElevenLabs voice. */
   const speakTheirs = useCallback(
-    (text: string) => {
+    (text: string, turnId?: number) => {
       enqueuePlay(
         () =>
           new Promise<void>((resolve) => {
@@ -553,6 +632,7 @@ export function Translator({ slug }: { slug: string }) {
             audio.src = url;
             audio.play().catch(finish);
           }),
+        turnId,
       );
     },
     [enqueuePlay, lang.slug],
@@ -621,18 +701,31 @@ export function Translator({ slug }: { slug: string }) {
           ...ts,
           { id, who, source: text, translation: "", status: "translating", draft: carried, speaker },
         ]);
-        translate(id, text, who === "them" ? "to-en" : "from-en")
-          .then((out) => {
-            if (!out || !turnsRef.current.some((t) => t.id === id)) return;
-            if (who === "me") speakTheirs(out);
-            else if (readEnglishRef.current) speakEnglish(out);
-          })
-          .catch((err: Error) => updateTurn(id, { status: "error", error: err.message }));
+        runTurn(id, text, who);
       };
       turnQueue.current = turnQueue.current.then(() => decided).then(add, () => {});
     },
     [translate, speakTheirs, speakEnglish, updateTurn, resetDraft],
   );
+
+  /** Translate a turn and speak the result: yours in their language, theirs in English if asked. */
+  function runTurn(id: number, text: string, who: "them" | "me") {
+    const session = pauseCount.current;
+    translate(id, text, who === "them" ? "to-en" : "from-en")
+      .then((out) => {
+        if (!out || !turnsRef.current.some((t) => t.id === id)) return;
+        // Paused while it was translating: keep the text, don't start talking.
+        if (session !== pauseCount.current) return;
+        if (who === "me") speakTheirs(out, id);
+        else if (readEnglishRef.current) speakEnglish(out);
+      })
+      .catch((err: Error) => updateTurn(id, { status: "error", error: err.message }));
+  }
+
+  const retryTurn = (t: Turn) => {
+    updateTurn(t.id, { status: "translating", error: undefined, translation: "" });
+    runTurn(t.id, t.source, t.who);
+  };
 
   const handleFinalRef = useRef(handleFinal);
   handleFinalRef.current = handleFinal;
@@ -650,7 +743,11 @@ export function Translator({ slug }: { slug: string }) {
         if (text && lang !== "en" && !talkingRef.current) requestDraftRef.current(text);
       },
       onError: (msg) => setError(msg),
-      onActive: setMicMode,
+      onActive: (mode) => {
+        setMicMode(mode);
+        // Back up after a dropped connection: the "lost the connection" message no longer applies.
+        if (mode) setError((e) => (e?.startsWith("Lost the connection to speech-to-text") ? null : e));
+      },
     }, lang);
     listenerRef.current = l;
     return () => l.release();
@@ -658,6 +755,7 @@ export function Translator({ slug }: { slug: string }) {
 
   // Decide what the mic should be listening for.
   useEffect(() => {
+    if (demoRef.current) return;
     const want: Mode | null = !on
       ? null
       : talking
@@ -679,246 +777,471 @@ export function Translator({ slug }: { slug: string }) {
     resetDraft();
     setTalking(true);
   }, [on, interruptPlayback, resetDraft]);
-  const stopTalking = useCallback(() => setTalking(false), []);
+  // The talk button works held (release to send) or tapped (tap again to send).
+  const pressStart = useRef(0);
+  const latched = useRef(false);
+  const [tapped, setTapped] = useState(false);
+  const lastKeyUp = useRef(0);
+  const spaceHeld = useRef(false);
+  const latch = () => {
+    latched.current = true;
+    setTapped(true);
+  };
+  const stopTalking = useCallback(() => {
+    latched.current = false;
+    setTapped(false);
+    setTalking(false);
+  }, []);
 
+  // Hold Space to talk, unless Space belongs to whatever has focus (a switch, a menu, a field, a dialog).
   useEffect(() => {
-    const typing = (e: KeyboardEvent) => {
+    const ours = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
+      if (!el || el === document.body) return true;
+      if (el.closest(".talk")) return true;
+      return !el.closest("input, textarea, select, button, a, [contenteditable], [role], [data-slot]");
     };
     const down = (e: KeyboardEvent) => {
-      if (e.code !== "Space" || typing(e) || !on) return;
+      if (e.code !== "Space" || !on || !ours(e)) return;
       e.preventDefault();
-      if (!e.repeat) startTalking();
+      if (e.repeat) return;
+      spaceHeld.current = true;
+      startTalking();
     };
     const up = (e: KeyboardEvent) => {
-      if (e.code !== "Space" || typing(e)) return;
+      if (e.code !== "Space" || !spaceHeld.current) return;
+      spaceHeld.current = false;
       e.preventDefault();
+      lastKeyUp.current = Date.now();
       stopTalking();
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
+    window.addEventListener("blur", stopTalking);
     return () => {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", stopTalking);
     };
   }, [on, startTalking, stopTalking]);
 
   const toggleOn = (next: boolean) => {
     setError(null);
+    focusAfter.current = next ? "talk" : "start";
+    if (next) setStarted(true);
     if (!next) {
+      pauseCount.current++;
       interruptPlayback();
       resetDraft();
       setHeard(null);
-      setTalking(false);
+      stopTalking();
     }
     setOn(next);
   };
 
+  useEffect(() => {
+    const target = focusAfter.current;
+    focusAfter.current = null;
+    if (target) document.querySelector<HTMLElement>(target === "talk" ? ".talk" : ".start")?.focus();
+  }, [on]);
+
   // ---- render ------------------------------------------------------------
-  const status = !on
-    ? { tone: "off", text: "Translate mode is off" }
+  const status: { tone: string; text: string; more?: string } = !on
+    ? { tone: "off", text: started ? "Paused" : "Ready" }
     : talking
-      ? { tone: "me", text: micMode === "en" ? "Listening to you (English)…" : "Connecting…" }
+      ? { tone: "me", text: micMode === "en" ? "Listening to you" : "Connecting…" }
       : speaking
-        ? { tone: "speak", text: "Speaking…" }
+        ? { tone: "speak", text: playingId ? `Speaking ${lang.name}` : "Reading English aloud" }
         : !micMode
-          ? { tone: "them", text: "Connecting…" }
+          ? { tone: "off", text: error ? "Reconnecting…" : "Connecting…" }
           : micMode === "auto"
-            ? {
-                tone: "them",
-                text: myVoice?.ready
-                  ? `Listening hands-free (${lang.name} or English, knows your voice)…`
-                  : `Listening hands-free (${lang.name} or English)…`,
-              }
-            : { tone: "them", text: `Listening for ${lang.name}…` };
+            ? { tone: "them", text: "Listening", more: " · both of you" }
+            : { tone: "them", text: `Listening for ${lang.name}` };
+
+  const talkLabel = talking ? (tapped ? "Tap to translate" : "Release to translate") : "Talk in English";
+  const lastDone = [...turns].reverse().find((t) => t.status === "done");
+  const speakerOf = (t: Turn) => (t.speaker ? speakers[resolveSpeaker(t.speaker)] : undefined);
 
   return (
     <main className="app">
       <header className="top">
-        <LanguageMenu current={lang} />
-        <label data-slot="label" className="power">
-          Translate mode
-          <Switch checked={on} onCheckedChange={(next) => toggleOn(next)}>
-            <SwitchThumb />
-          </Switch>
-        </label>
+        <LanguageMenu current={lang} hasConversation={turns.length > 0} />
+        <Dialog presentation="auto">
+          <DialogTrigger className={buttonVariants({ variant: "outline", size: "icon" })} aria-label="Conversation settings">
+            <Settings2 aria-hidden />
+          </DialogTrigger>
+          <DialogBackdrop className="dialog-backdrop" />
+          <DialogContent className="dialog" initialFocus="content">
+            <div className="dialog-head">
+              <div className="flex flex-col gap-1.5">
+                <DialogTitle className="dialog-title">Conversation settings</DialogTitle>
+                <DialogDescription className="dialog-desc">
+                  How your replies sound and who you&apos;re talking to.
+                </DialogDescription>
+              </div>
+              <DialogClose className={buttonVariants({ variant: "ghost", size: "icon" })} aria-label="Close settings">
+                <X aria-hidden />
+              </DialogClose>
+            </div>
+            <Field className="field">
+              <FieldLabel>Voice for your replies</FieldLabel>
+              <Select
+                items={voices.map((v) => ({ value: v.id, label: v.name }))}
+                value={voiceId}
+                onValueChange={(value) => {
+                  const id = (value as string | null) ?? null;
+                  setVoiceId(id);
+                  if (id) save(VOICE_KEY, id);
+                }}
+                placeholder={voices.length ? "Pick a voice" : "Loading voices…"}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {voices.map((v) => (
+                    <SelectItem key={v.id} value={v.id}>
+                      {v.name}
+                      {v.category === "premade" ? <small> · stock</small> : null}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FieldDescription>Your replies are spoken in {lang.name} in this voice.</FieldDescription>
+            </Field>
+            <Field className="field switch-field">
+              <FieldLabel>Read English to me</FieldLabel>
+              <Switch
+                checked={readEnglish}
+                onCheckedChange={(next) => {
+                  setReadEnglish(next);
+                  save(READ_EN_KEY, next ? "1" : "0");
+                }}
+              >
+                <SwitchThumb />
+              </Switch>
+              <FieldDescription>Also speak their words aloud once translated.</FieldDescription>
+            </Field>
+            <Field className="field">
+              <FieldLabel>Who am I talking to?</FieldLabel>
+              <Textarea
+                value={notes}
+                rows={2}
+                placeholder={lang.notesPlaceholder}
+                onValueChange={(value) => {
+                  setNotes(value);
+                  save(NOTES_KEY, value);
+                }}
+              />
+              <FieldDescription>Helps the translator choose the right pronouns and politeness.</FieldDescription>
+            </Field>
+            {(myVoice || people.length > 0) && (
+              <div className="settings-section">
+                <MyVoiceStatus voice={myVoice} onForget={forgetMyVoice} />
+                <SavedPeople people={people} onForget={forgetPerson} />
+              </div>
+            )}
+            {turns.length > 0 && (
+              <div className="settings-section">
+                <ConfirmButton
+                  title="Clear this conversation?"
+                  description="Every message on screen is removed. Saved voices stay."
+                  confirm="Clear conversation"
+                  onConfirm={() => setTurns([])}
+                  className="h-11 self-start"
+                >
+                  Clear conversation
+                </ConfirmButton>
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
       </header>
 
-      <section className="settings">
-        <div className="setting">
-          <span className="setting-label">My voice</span>
-          <Select
-            items={voices.map((v) => ({ value: v.id, label: v.name }))}
-            value={voiceId}
-            onValueChange={(value) => {
-              const id = (value as string | null) ?? null;
-              setVoiceId(id);
-              if (id) save(VOICE_KEY, id);
-            }}
-            placeholder={voices.length ? "Pick a voice" : "Loading voices…"}
-          >
-            <SelectTrigger className="voice-trigger">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {voices.map((v) => (
-                <SelectItem key={v.id} value={v.id}>
-                  {v.name}
-                  {v.category === "premade" ? <small> · stock</small> : null}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <label data-slot="label" className="setting" title="Works out who is talking, so you don't need to hold the button: by your voice once the app knows it, otherwise by language">
-          <span className="setting-label">Hands-free</span>
-          <Switch
-            checked={handsFree}
-            onCheckedChange={(next) => {
-              setHandsFree(next);
-              save(HANDS_FREE_KEY, next ? "1" : "0");
-            }}
-          >
-            <SwitchThumb />
-          </Switch>
-        </label>
-        <label data-slot="label" className="setting">
-          <span className="setting-label">Read English to me</span>
-          <Switch
-            checked={readEnglish}
-            onCheckedChange={(next) => {
-              setReadEnglish(next);
-              save(READ_EN_KEY, next ? "1" : "0");
-            }}
-          >
-            <SwitchThumb />
-          </Switch>
-        </label>
-        <label className="setting notes">
-          <span className="setting-label">Who am I talking to?</span>
-          <input
-            value={notes}
-            placeholder={lang.notesPlaceholder}
-            onChange={(e) => {
-              setNotes(e.target.value);
-              save(NOTES_KEY, e.target.value);
-            }}
-          />
-        </label>
-        <MyVoiceStatus voice={myVoice} onForget={forgetMyVoice} />
-        <SavedPeople people={people} onForget={forgetPerson} />
-      </section>
-
       <SpeakerDialog
+        speakerKey={editing ? resolveSpeaker(editing) : null}
+        examples={{ name: lang.nameExample, notes: lang.notesPlaceholder }}
         speaker={editing ? (speakers[resolveSpeaker(editing)] ?? null) : null}
         onSave={(edit) => saveSpeaker(editing!, edit)}
-        onNotThem={() => editing && notThem(editing)}
+        onNotThem={() => {
+          if (editing) notThem(editing);
+        }}
         onClose={() => setEditing(null)}
       />
 
-      {!supported && (
-        <p className="banner">This browser can't stream the microphone. Try a current Chrome, Edge, Firefox or Safari.</p>
-      )}
-      {error && (
-        <p className="banner" role="alert">
-          {error}
-          <button type="button" onClick={() => setError(null)} aria-label="Dismiss">
-            ×
-          </button>
-        </p>
-      )}
-
-      <section className="transcript" aria-live="polite">
-        {turns.length === 0 && !heard && (
-          <div className="empty">
-            <p>Turn on translate mode and let them talk. Their {lang.name} shows up here in English.</p>
-            <p>
-              To answer, hold the button below (or hold <kbd>Space</kbd>), speak English, and let go. It is
-              spoken back in {lang.name} with your voice.
-            </p>
-            <p>With Hands-free on, just talk: the app works out who is speaking from the language.</p>
-          </div>
-        )}
-        {turns.map((t) => (
-          <article key={t.id} className={`turn ${t.who}`}>
-            <div className="who">
-              {t.who === "me" ? (
-                "You"
-              ) : t.speaker && speakers[resolveSpeaker(t.speaker)] ? (
-                <button
-                  type="button"
-                  className={`speaker spk-${(speakers[resolveSpeaker(t.speaker)].n - 1) % SPEAKER_COLORS}`}
-                  title="Tap to name this person"
-                  onClick={() => setEditing(resolveSpeaker(t.speaker!))}
-                >
-                  {speakerLabel(t.speaker)}
-                  {speakers[resolveSpeaker(t.speaker)].auto ? " ◉" : ""}
-                </button>
-              ) : (
-                "Them"
-              )}
-            </div>
-            {t.status === "error" ? (
-              <p className="main err">{t.error}</p>
-            ) : t.who === "me" ? (
-              <button
-                type="button"
-                className="main replay"
-                title="Play again"
-                disabled={!t.translation || t.status !== "done"}
-                onClick={() => {
-                  interruptPlayback();
-                  speakTheirs(t.translation);
-                }}
-              >
-                {t.translation || "…"}
-              </button>
-            ) : t.status === "translating" && t.draft && t.translation.length < t.draft.length ? (
-              <p className="main draft">{t.draft}</p>
-            ) : (
-              <p className="main">{t.translation || "…"}</p>
+      <ScrollArea stickToEnd className="transcript">
+        <ScrollAreaViewport role="region" aria-label="Conversation" tabIndex={0}>
+          <ScrollAreaContent>
+            {turns.length === 0 && !heard && (
+              <div className="empty">
+                <span className="empty-icon" aria-hidden>
+                  {on ? <Ear /> : <Mic />}
+                </span>
+                {on ? (
+                  <>
+                    <strong>Listening for {lang.name}</strong>
+                    <p className="m-0">
+                      {handsFree
+                        ? "Just talk. The app works out who is speaking."
+                        : `Their ${lang.name} appears here in English. Hold the button to answer.`}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <strong>Ready when you are</strong>
+                    <p className="m-0">
+                      Tap Start and let them talk. Their {lang.name} appears here in English, and your replies are
+                      spoken in {lang.name} in your voice.
+                    </p>
+                  </>
+                )}
+              </div>
             )}
-            <p className="source">{t.source}</p>
-          </article>
-        ))}
-        {heard && (
-          <article className={`turn ${heard.lang === "en" ? "me" : "them"} live`}>
-            <div className="who">
-              {heard.lang === "en" ? "You" : heard.lang === "them" ? "Them" : "…"} · hearing
-            </div>
-            {heard.lang !== "en" && draft && !talking && <p className="main draft">{draft}</p>}
-            <p className="source">{heard.text}</p>
-          </article>
-        )}
-        <div ref={bottomRef} />
-      </section>
+            {turns.map((t) => {
+              const sp = speakerOf(t);
+              const playing = playingId === t.id;
+              const mainLang = t.who === "them" ? "en" : lang.code;
+              const sourceLang = t.who === "them" ? lang.code : "en";
+              return (
+                <article key={t.id} className={`turn ${t.who}`}>
+                  <div className="turn-head">
+                    {t.who === "me" ? (
+                      <span className="who">You</span>
+                    ) : sp ? (
+                      <ButtonPrimitive
+                        className={`speaker spk-${(sp.n - 1) % SPEAKER_COLORS}`}
+                        aria-label={
+                          sp.name
+                            ? `${sp.name}${sp.auto ? ", recognised by voice" : ""}. Edit speaker`
+                            : `Speaker ${sp.n}. Name this speaker`
+                        }
+                        onClick={() => setEditing(resolveSpeaker(t.speaker!))}
+                      >
+                        {sp.auto && <AudioLines aria-hidden />}
+                        <span className="speaker-name">{sp.name || `Speaker ${sp.n}`}</span>
+                        <Pencil aria-hidden />
+                      </ButtonPrimitive>
+                    ) : (
+                      <span className="who">Them</span>
+                    )}
+                    {t.status === "translating" && (
+                      <span className="phase translating">
+                        <Progress value={null} className="phase-progress" aria-hidden>
+                          <ProgressTrack>
+                            <ProgressIndicator />
+                          </ProgressTrack>
+                        </Progress>
+                        Translating…
+                      </span>
+                    )}
+                    {t.who === "me" && t.status === "done" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className={cn("turn-play", playing && "playing")}
+                        onClick={() => {
+                          interruptPlayback();
+                          if (!playing) speakTheirs(t.translation, t.id);
+                        }}
+                      >
+                        {playing ? <Square aria-hidden /> : <Volume2 aria-hidden />}
+                        {playing ? "Stop" : "Play again"}
+                      </Button>
+                    )}
+                  </div>
+                  {t.status === "error" ? (
+                    <div className="turn-error">
+                      <strong>Couldn&apos;t translate this.</strong>
+                      <small>{t.error}</small>
+                    </div>
+                  ) : t.status === "translating" && t.draft && t.translation.length < t.draft.length ? (
+                    <p className="main draft" lang={mainLang}>
+                      {t.draft}
+                    </p>
+                  ) : t.translation ? (
+                    <p className="main" lang={mainLang}>
+                      {t.translation}
+                    </p>
+                  ) : null}
+                  {/* Until the translation arrives, what was said is the thing to read. */}
+                  <p
+                    className={t.status === "translating" && !t.translation && !t.draft ? "main" : "source"}
+                    lang={sourceLang}
+                  >
+                    {t.source}
+                  </p>
+                  {t.status === "error" ? (
+                    <div className="turn-foot">
+                      <Button variant="outline" size="sm" className="h-11" onClick={() => retryTurn(t)}>
+                        <RotateCcw aria-hidden />
+                        Try again
+                      </Button>
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })}
+            {heard && (
+              <article className={`turn ${heard.lang === "en" ? "me" : "them"} live`}>
+                <div className="turn-head">
+                  <span className="who">
+                    {/* In hands-free, who's talking isn't settled until the sentence ends. */}
+                    {micMode === "auto" && !talking
+                      ? "Someone"
+                      : heard.lang === "en"
+                        ? "You"
+                        : "Them"}
+                  </span>
+                  <span className="phase listening">
+                    <span className="phase-dot" aria-hidden />
+                    Listening…
+                  </span>
+                </div>
+                {heard.lang !== "en" && draft && !talking ? (
+                  <>
+                    <p className="main" lang="en">
+                      {draft}
+                    </p>
+                    <p className="source" lang={lang.code}>
+                      {heard.text}
+                    </p>
+                  </>
+                ) : (
+                  <p className="main" lang={heard.lang === "en" ? "en" : lang.code}>
+                    {heard.text}
+                  </p>
+                )}
+              </article>
+            )}
+          </ScrollAreaContent>
+        </ScrollAreaViewport>
+        <ScrollAreaScrollbar orientation="vertical">
+          <ScrollAreaThumb />
+        </ScrollAreaScrollbar>
+        <ScrollAreaScrollToEnd className={cn(buttonVariants({ variant: "outline", size: "sm" }), "jump")}>
+          <ArrowDown aria-hidden />
+          Latest
+        </ScrollAreaScrollToEnd>
+      </ScrollArea>
 
-      <footer className="bottom">
-        <p className={`status ${status.tone}`}>
-          <span className="dot" />
-          {status.text}
-        </p>
-        <Button
-          className="talk"
-          data-talking={talking ? "" : undefined}
-          disabled={!on}
-          onPointerDown={(e) => {
-            e.currentTarget.setPointerCapture(e.pointerId);
-            startTalking();
-          }}
-          onPointerUp={stopTalking}
-          onPointerCancel={stopTalking}
-          onContextMenu={(e) => e.preventDefault()}
-        >
-          {talking ? "Release to translate" : handsFree ? "Hold to force English" : "Hold to talk"}
-        </Button>
-        {turns.length > 0 && (
-          <button type="button" className="clear" onClick={() => setTurns([])}>
-            Clear conversation
-          </button>
+      <footer className="dock">
+        {!supported && (
+          <Alert variant="destructive">
+            <AlertCircle aria-hidden />
+            <p className="m-0 flex-1">This browser can&apos;t stream the microphone. Try a current Chrome, Edge, Firefox or Safari.</p>
+          </Alert>
         )}
+        {error && (
+          <Alert variant="destructive">
+            <AlertCircle aria-hidden />
+            <p className="m-0 flex-1">{error}</p>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="-my-2.5 -mr-3 text-destructive"
+              aria-label="Dismiss"
+              onClick={() => setError(null)}
+            >
+              <X aria-hidden />
+            </Button>
+          </Alert>
+        )}
+        <div className="status-row">
+          <p className={`status ${status.tone}`} role="status">
+            <span className="dot" aria-hidden />
+            <span>
+              {status.text}
+              {status.more && <span className="status-more">{status.more}</span>}
+            </span>
+          </p>
+          <Label className="hands-free">
+            Hands-free
+            <Switch
+              checked={handsFree}
+              onCheckedChange={(next) => {
+                setHandsFree(next);
+                save(HANDS_FREE_KEY, next ? "1" : "0");
+              }}
+            >
+              <SwitchThumb />
+            </Switch>
+          </Label>
+        </div>
+        <div className="actions">
+          {!on ? (
+            <Button size="lg" className="start flex-1" onClick={() => toggleOn(true)}>
+              <Mic aria-hidden />
+              Start translating
+            </Button>
+          ) : (
+            <>
+              <Button variant="outline" size="icon-lg" aria-label="Pause translating" onClick={() => toggleOn(false)}>
+                <Pause aria-hidden />
+              </Button>
+              {speaking && !talking ? (
+                <Button size="lg" className="talk stop-playback" onClick={interruptPlayback}>
+                  <Square aria-hidden />
+                  Stop playback
+                </Button>
+              ) : (
+                <Button
+                  size="lg"
+                  className="talk"
+                  data-talking={talking ? "" : undefined}
+                  aria-pressed={talking}
+                  onPointerDown={(e) => {
+                    if (talkingRef.current && latched.current) {
+                      // Second tap of tap-to-talk: send.
+                      pressStart.current = 0;
+                      return stopTalking();
+                    }
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    pressStart.current = Date.now();
+                    startTalking();
+                  }}
+                  onPointerUp={() => {
+                    if (!pressStart.current) return;
+                    const quick = Date.now() - pressStart.current < 350;
+                    pressStart.current = 0;
+                    // A quick tap keeps listening until the next tap; a hold sends on release.
+                    if (quick && talkingRef.current) latch();
+                    else stopTalking();
+                  }}
+                  onPointerCancel={() => {
+                    pressStart.current = 0;
+                    stopTalking();
+                  }}
+                  onClick={(e) => {
+                    // Keyboard and assistive-tech presses (no pointer): each press toggles.
+                    if (e.detail !== 0 || Date.now() - lastKeyUp.current < 300) return;
+                    if (talkingRef.current) {
+                      stopTalking();
+                    } else {
+                      startTalking();
+                      latch();
+                    }
+                  }}
+                  onContextMenu={(e) => e.preventDefault()}
+                >
+                  <Mic aria-hidden />
+                  <span className="talk-text">
+                    {talkLabel}
+                    {!talking && <small>Tap or hold</small>}
+                  </span>
+                </Button>
+              )}
+            </>
+          )}
+        </div>
       </footer>
+
+      <div className="sr-only" aria-live="polite">
+        {lastDone && (
+          <p key={lastDone.id} lang={lastDone.who === "them" ? "en" : lang.code}>
+            {lastDone.who === "me" ? "You" : (speakerLabel(lastDone.speaker) ?? "Them")}: {lastDone.translation}
+          </p>
+        )}
+      </div>
     </main>
   );
 }

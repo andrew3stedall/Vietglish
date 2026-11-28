@@ -14,16 +14,20 @@ Notes for changing the code.
 │   │   └── voices/route.ts         list your voices
 │   ├── [lang]/page.tsx             one screen per language: /vietglish, /hinglish…
 │   ├── globals.css                 all styles (light + dark)
+│   ├── demo.ts                     canned screen states for ?demo= (dev only)
 │   ├── language-menu.tsx           screen name in the header; switches language
 │   ├── layout.tsx                  page shell, stylesheet imports
 │   ├── page.tsx                    home page: the Vietglish screen
 │   └── translator.tsx              the whole screen (client component)
 ├── lib/
 │   ├── elevenlabs.ts               base URL + key helpers (server)
+│   ├── utils.ts                    cn(): class-name helper for shadcn/ui components
 │   ├── languages.ts                every supported language and its prompt lines
 │   ├── prompt.ts                   system prompt + message builder
 │   └── scribe.ts                   mic capture + Scribe WebSocket (browser)
+├── components/ui/                  shadcn/ui components, added as needed
 ├── docs/                           this documentation
+├── components.json                 shadcn/ui settings (paths, style, icons)
 ├── .env.example                    template for .env.local
 └── package.json
 ```
@@ -46,8 +50,28 @@ Notes for changing the code.
 | `next`, `react`, `react-dom` | App framework |
 | `@anthropic-ai/sdk` | Claude API client, used server-side only |
 | `@ui-sdk/react`, `@ui-sdk/core` | Unstyled, accessible Switch, Select and Button. Pinned to an exact beta version because the API may still change. |
+| `tailwindcss`, `@tailwindcss/postcss` | Utility classes for shadcn/ui components |
+| `class-variance-authority`, `clsx`, `tailwind-merge`, `lucide-react` | What shadcn/ui components are built from: variants, class merging and icons |
 
 There is no ElevenLabs package. The server calls its REST API with `fetch`, and the browser uses the built-in `WebSocket` for Scribe. ElevenLabs' official SDKs don't expose all the realtime options the app needs, such as language detection in hands-free mode, so calling the API directly gives full control. The trade-off is that changes to ElevenLabs' API need hand edits here.
+
+## Seeing every screen state
+
+The voice states need a microphone and a live conversation, so the dev server can fill a screen with canned data instead: add `?demo=<state>` to any language screen, for example http://localhost:3000/hinglish?demo=listening. It needs no API keys, doesn't open the mic, and only works under `npm run dev`.
+
+| State | Shows |
+| --- | --- |
+| `idle` | Not started, nothing said yet |
+| `listening` | Hands-free, them mid-sentence with a live draft |
+| `recognising` | A saved person recognised by voice, plus a new voice not yet named |
+| `translating` | Their sentence and your reply both still translating |
+| `talking` | Holding the talk button |
+| `speaking` | Your reply playing aloud |
+| `error` | A failed translation and the error banner |
+| `people` | The People dialog for a recognised person |
+| `people-new` | The People dialog for a voice heard too briefly to save |
+
+The data is in [`app/demo.ts`](../app/demo.ts). [UX references](research/ux-references.md) lists the apps used as a yardstick in design reviews.
 
 ## Conventions
 
@@ -55,6 +79,7 @@ There is no ElevenLabs package. The server calls its REST API with `fetch`, and 
 - **Errors are user-readable.** Routes return `{ error }` with a message that tells the user what to fix. The screen shows it in the red banner. Log the technical detail with `console.error` on the server.
 - **Stream whenever the user is waiting.** Translations and speech both stream, so the first words show up or play as early as possible.
 - **UI SDK for interactive controls.** Use its components (imported per component, for example `@ui-sdk/react/switch`) and style them through `data-slot` and state attributes like `data-checked` in `globals.css`. Its component docs ship inside the package at `node_modules/@ui-sdk/react/docs/`.
+- **shadcn/ui for styled components.** Its components live as source in `components/ui/`, built on UI SDK parts rather than Radix, and styled with Tailwind. Its token names (`bg-primary`, `text-muted-foreground`…) map to the app's colours in the `@theme inline` block at the top of `globals.css`.
 - **Colors are CSS variables** in `:root` in `globals.css`, defined with `light-dark()` so both themes stay in step.
 
 ## Common changes
@@ -79,6 +104,7 @@ Every language is one entry in `LANGUAGES` in [`lib/languages.ts`](../lib/langua
   code: "ko",                       // ISO 639-1, sent to Scribe and text-to-speech
   letters: /[\uAC00-\uD7A3]/,        // Hangul: tells their sentences from English in hands-free
   notesPlaceholder: "e.g. my partner's mother, call her eomeoni",
+  nameExample: "Eomeoni",          // example name in the People dialog
   prompt: {
     recognition: "Speech recognition makes mistakes, especially ... Infer what was most likely said ...",
     fromEnglish: "English to Korean: write natural spoken Korean. Choose the speech level (존댓말/반말) ...",
@@ -112,7 +138,7 @@ There is no automated test suite. Useful checks:
 - `npm run typecheck`
 - The routes can be tested with `curl`. See the [API reference](api.md). Without keys, each route should return its "not set" message.
 - The audio worklet's resampler can be tested outside a browser by evaluating the `WORKLET` string with stub `AudioWorkletProcessor`, `registerProcessor` and `sampleRate` globals. Feed it a sine wave at 48 kHz and compare the output with a 16 kHz sine. When this was written, the output matched to within 0.0003 at 44.1 and 48 kHz.
-- The real test is a conversation: turn on Translate mode, check both directions, then try hands-free.
+- The real test is a conversation: tap Start translating, check both directions, then try hands-free.
 
 ## Known gaps and assumptions
 
@@ -135,5 +161,5 @@ Other limitations:
 - **Voice recognition thresholds** were tuned on synthesised voices only. Expect to adjust `VOICEPRINT_THRESHOLD` after trying it with real people.
 - **Mic pauses during playback**, so overlapping speech is lost. See the [user guide](user-guide.md#speakers-vs-earbuds).
 - **Short words in hands-free** ("dạ", "ok") can be put on the wrong side.
-- **Hinglish in hands-free:** until the app knows your voice, a Hindi speaker who switches mostly into English mid-sentence may be detected as English and put on your side. Once **Recognise me** shows ✓, sides are decided by voice instead.
+- **Hinglish in hands-free:** until the app knows your voice, a Hindi speaker who switches mostly into English mid-sentence may be detected as English and put on your side. Once settings say the app knows your voice, sides are decided by voice instead.
 - **Your-voice threshold** (`VOICEPRINT_ME_THRESHOLD`, default 0.6) hasn't been tuned on real voices yet. The judging logic and routes were tested with the real model, but only on synthetic tones.

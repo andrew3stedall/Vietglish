@@ -88,4 +88,4 @@ Rough cost of one hour of steady conversation, from list prices as of November 2
 | Claude | ~300 short translations | ~$2 (Opus 5.5) or ~$0.05 (Haiku 5.5) |
 | ElevenLabs voice | Only your lines, ~9,000 characters | ~$0.70 (`eleven_v4`), ~$0.35 (`eleven_v4_turbo`) |
 
-The mic only streams while **Translate mode** is on and nothing is playing, so turn it off when you're not using it. On an ElevenLabs subscription plan, usage comes out of your plan's credits instead of being billed in dollars.
+The mic only streams after **Start translating** and while nothing is playing, so pause (⏸) when you're not using it. On an ElevenLabs subscription plan, usage comes out of your plan's credits instead of being billed in dollars.

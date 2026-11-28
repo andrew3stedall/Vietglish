@@ -120,7 +120,7 @@ The screen decides what the mic should listen for from four pieces of state, in 
 
 ```ts
 const want =
-  !on        ? null     // Translate mode off: release the mic entirely
+  !on        ? null     // not started, or paused: release the mic entirely
 : talking    ? "en"     // button or Space held
 : speaking   ? null     // app is playing audio: don't transcribe ourselves
 : handsFree  ? "auto"
@@ -130,7 +130,7 @@ const want =
 ```mermaid
 stateDiagram-v2
   [*] --> Off
-  Off --> Vietnamese: Translate mode on
+  Off --> Vietnamese: Start translating
   Vietnamese --> English: hold button
   English --> Vietnamese: release (Hands-free off)
   English --> Auto: release (Hands-free on)
@@ -142,10 +142,10 @@ stateDiagram-v2
   Auto --> English: hold button
   Vietnamese --> Auto: Hands-free on
   Auto --> Vietnamese: Hands-free off
-  Vietnamese --> Off: Translate mode off
-  Auto --> Off: Translate mode off
-  English --> Off: Translate mode off
-  Paused --> Off: Translate mode off
+  Vietnamese --> Off: Pause
+  Auto --> Off: Pause
+  English --> Off: Pause
+  Paused --> Off: Pause
 ```
 
 `ScribeListener.set(mode)` maps each mode to a Scribe session:
@@ -170,7 +170,7 @@ Every session uses `model_id` from the server (default `scribe_v3_live`), `audio
 
 The worklet is connected to the audio output so every browser keeps running it, but it never writes any samples, so nothing is heard.
 
-The mic stays open while Translate mode is on, even while paused, so switching modes doesn't wait for the mic to restart. Turning Translate mode off calls `release()`, which stops the mic tracks and closes the audio context.
+The mic stays open while translating, even while playback has it paused, so switching modes doesn't wait for the mic to restart. The Pause button calls `release()`, which stops the mic tracks and closes the audio context.
 
 ### Sessions
 
@@ -209,7 +209,7 @@ Translations run in parallel. If they say two sentences quickly, both are transl
 
 Everything the app plays goes through one promise queue in `translator.tsx`, so lines are spoken in order and never overlap. While anything is playing, `speaking` is true and the mic mode is `null`.
 
-Interrupting (pressing the talk button, replaying a line, or turning Translate mode off) increments a generation counter and stops the current clip. Clips queued before the interruption see the old generation and are skipped.
+Interrupting (pressing the talk button, replaying a line, Stop playback, or Pause) increments a generation counter and stops the current clip. Clips queued before the interruption see the old generation and are skipped. Pause also stops translations still in flight from being spoken when they finish, and nothing starts playing while the talk button is held: a sentence finished mid-hold waits for release.
 
 If the `<audio>` element fails, it can't read the server's error message, so the app fetches the same URL once more to get the JSON error and shows it in the banner.
 
@@ -239,7 +239,7 @@ The model is downloaded on first use from the sherpa-onnx GitHub releases. `sher
 | Data | Where it goes | Kept? |
 | --- | --- | --- |
 | API keys | Read by the local server from `.env.local` | Never sent to the browser |
-| Mic audio | Browser → ElevenLabs Scribe, while Translate mode is on and nothing is playing | Subject to ElevenLabs' policies. The realtime API has an `enable_logging` option (default on) that the app doesn't change. |
+| Mic audio | Browser → ElevenLabs Scribe, after Start translating, while nothing is playing | Subject to ElevenLabs' policies. The realtime API has an `enable_logging` option (default on) that the app doesn't change. |
 | Transcribed text, last 8 turns, your note | Browser → local server → Anthropic | Subject to Anthropic's API data policies |
 | Your Vietnamese lines | Browser → local server → ElevenLabs TTS | Subject to ElevenLabs' policies |
 | Conversation on screen | Browser memory only | Gone on reload |

@@ -1,0 +1,158 @@
+// Development only: `?demo=<state>` fills a screen with canned data, so every state of the
+// voice flow can be seen and screenshotted without API keys, a microphone or a live conversation.
+// Loaded with a dynamic import behind a NODE_ENV check, so it never ships in a production build.
+
+import type { Mode, SpokenLang } from "@/lib/scribe";
+import type { Language } from "@/lib/languages";
+import type { MyVoice, Person, Speaker } from "./people";
+
+export type DemoTurn = {
+  id: number;
+  who: "them" | "me";
+  source: string;
+  translation: string;
+  status: "translating" | "done" | "error";
+  error?: string;
+  draft?: string;
+  speaker?: string;
+};
+
+export type DemoState = {
+  on: boolean;
+  talking: boolean;
+  speaking: boolean;
+  /** Which of your turns is playing aloud. */
+  playingId: number | null;
+  micMode: Mode | null;
+  handsFree: boolean;
+  heard: { text: string; lang: SpokenLang | null } | null;
+  draft: string;
+  turns: DemoTurn[];
+  speakers: Record<string, Speaker>;
+  people: Person[];
+  myVoice: MyVoice;
+  editing: string | null;
+  error: string | null;
+  voices: { id: string; name: string; category: string }[];
+};
+
+export const DEMO_STATES = [
+  "idle", // translate mode off, nothing said yet
+  "listening", // on, hands-free, them mid-sentence with a live draft
+  "recognising", // a saved person recognised by voice, a new voice not yet named
+  "translating", // their sentence and your reply both still translating
+  "talking", // holding the talk button
+  "speaking", // your reply playing aloud
+  "error", // a failed translation and an error banner
+  "people", // the People dialog for a recognised person
+  "people-new", // the People dialog for a voice heard too briefly to save
+] as const;
+
+const lines = {
+  vi: {
+    elder: "Cô Lan",
+    elderNotes: "girlfriend's aunt, call her cô, I'm cháu",
+    t1: ["Con ăn cơm chưa? Cô nấu canh chua đó.", "Have you eaten yet? I made sour soup."],
+    m1: ["Not yet, it smells amazing. Thank you so much!", "Dạ chưa ạ, thơm quá cô ơi. Cháu cảm ơn cô nhiều lắm!"],
+    t2: ["Ngồi xuống đây đi, để chú lấy bia nha.", "Sit down here, I'll grab you a beer."],
+    m2: ["Just a small one for me, I'm driving later.", "Dạ cho cháu một ít thôi ạ, lát nữa cháu còn lái xe."],
+    live: ["Mai con có rảnh không, đi chợ với cô", "Are you free tomorrow? Come to the market with me"],
+  },
+  hi: {
+    elder: "Dadi ji",
+    elderNotes: "partner's grandmother, call her Dadi ji; I'm a man",
+    t1: ["बेटा, खाना खाया? मैंने राजमा बनाया है।", "Have you eaten, dear? I made rajma."],
+    m1: ["Not yet, it smells amazing. Thank you so much!", "अभी नहीं, बहुत अच्छी खुशबू आ रही है। बहुत-बहुत शुक्रिया!"],
+    t2: ["यहाँ बैठो, मैं चाय लेकर आता हूँ।", "Sit here, I'll bring you some tea."],
+    m2: ["Just a small cup for me, I'm driving later.", "मेरे लिए बस थोड़ी सी, मुझे बाद में गाड़ी चलानी है।"],
+    live: ["कल फ्री हो क्या, मेरे साथ बाज़ार चलो", "Are you free tomorrow? Come to the market with me"],
+  },
+} as const;
+
+export function demoState(name: string, lang: Language): DemoState | null {
+  if (!(DEMO_STATES as readonly string[]).includes(name)) return null;
+  const l = lang.code === "hi" ? lines.hi : lines.vi;
+  const elder: Person = {
+    id: "p1",
+    name: l.elder,
+    notes: l.elderNotes,
+    seconds: 14,
+    updatedAt: "2026-11-20T10:00:00Z",
+  };
+  const speakers: Record<string, Speaker> = {
+    "1:speaker_0": { n: 1, name: elder.name, notes: elder.notes, personId: elder.id, auto: true, score: 0.74, seconds: 9 },
+    "1:speaker_1": { n: 2, seconds: name === "people-new" ? 1.2 : 3.4 },
+  };
+  const done = (id: number, who: "them" | "me", [source, translation]: readonly [string, string], speaker?: string): DemoTurn => ({
+    id,
+    who,
+    source,
+    translation,
+    status: "done",
+    speaker,
+  });
+  const convo = [done(1, "them", l.t1, "1:speaker_0"), done(2, "me", l.m1)];
+
+  const base: DemoState = {
+    on: true,
+    talking: false,
+    speaking: false,
+    playingId: null,
+    micMode: "auto",
+    handsFree: true,
+    heard: null,
+    draft: "",
+    turns: convo,
+    speakers,
+    people: [elder],
+    myVoice: { seconds: 9, ready: true, needed: 6 },
+    editing: null,
+    error: null,
+    voices: [
+      { id: "v1", name: "Andrew (cloned)", category: "cloned" },
+      { id: "v2", name: "Rachel", category: "premade" },
+    ],
+  };
+
+  switch (name) {
+    case "idle":
+      return { ...base, on: false, micMode: null, turns: [], speakers: {} };
+    case "listening":
+      return { ...base, heard: { text: l.live[0], lang: "them" }, draft: l.live[1] };
+    case "recognising":
+      return {
+        ...base,
+        turns: [...convo, done(3, "them", l.t2, "1:speaker_1")],
+        heard: { text: l.live[0], lang: "them" },
+        draft: l.live[1],
+      };
+    case "translating":
+      return {
+        ...base,
+        turns: [
+          ...convo,
+          { id: 3, who: "them", source: l.t2[0], translation: "", status: "translating", draft: l.t2[1].slice(0, 18), speaker: "1:speaker_1" },
+          { id: 4, who: "me", source: l.m2[0], translation: "", status: "translating" },
+        ],
+      };
+    case "talking":
+      return { ...base, talking: true, micMode: "en", heard: { text: l.m2[0], lang: "en" } };
+    case "speaking":
+      return { ...base, speaking: true, playingId: 4, turns: [...convo, done(3, "them", l.t2, "1:speaker_1"), done(4, "me", l.m2)] };
+    case "error":
+      return {
+        ...base,
+        turns: [
+          ...convo,
+          { id: 3, who: "me", source: l.m2[0], translation: "", status: "error", error: "Anthropic rate limit hit, try again in a moment." },
+        ],
+        micMode: null,
+        error: "Lost the connection to speech-to-text (1006). Reconnecting…",
+      };
+    case "people":
+      return { ...base, editing: "1:speaker_0" };
+    case "people-new":
+      return { ...base, turns: [...convo, done(3, "them", l.t2, "1:speaker_1")], editing: "1:speaker_1" };
+  }
+  return null;
+}
