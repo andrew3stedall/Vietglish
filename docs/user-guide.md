@@ -46,7 +46,7 @@ How to use Vietglish in a real conversation. Everything here applies to every la
 | --- | --- |
 | **Voice for your replies** | Which of your ElevenLabs voices speaks your Vietnamese lines. Your own (cloned, professional and designed) voices are listed first. Remembered in this browser. |
 | **Only Vietnamese + English** | On by default. Speech-to-text only considers the screen's language and English, so it stops guessing other languages. Turn it off if someone switches to a third language. The label follows the screen (**Only Hindi + English** on Hinglish). See [Only two languages](#only-two-languages). Remembered in this browser. |
-| **Read English to me** | Reads their translated lines aloud with your browser's built-in English voice, for when you can't look at the screen. The mic pauses while it reads. Remembered in this browser. |
+| **Read English to me** | Reads their translated lines aloud with your browser's built-in English voice, for when you can't look at the screen. The word being read is lit up (if your browser's voice reports word positions; most built-in voices do). The mic pauses while it reads. Remembered in this browser. |
 | **Who am I talking to?** | A short note sent with every translation so Claude picks the right pronouns, politeness and tone (Vietnamese anh/chị/cô…, Hindi आप/तुम and -जी). On Hinglish, saying whether you're a man or a woman helps too, since Hindi verbs change with gender. Remembered in this browser, separately for each language. |
 | **Recognising you in hands-free** | Whether the app knows your voice yet. It learns from everything you say with the talk button, and hands-free then tells you from them by voice. **Forget** deletes it. See [Recognising your own voice](#recognising-your-own-voice). |
 | **Saved voices** | Everyone whose voice you saved, with **Forget** for each. |
@@ -72,10 +72,11 @@ How to use Vietglish in a real conversation. Everything here applies to every la
 Best for reliability, especially with short replies.
 
 1. Tap **Start translating**. The app listens for Vietnamese.
-2. They talk. Each sentence appears as a **Them** bubble: the English translation in large text with their original Vietnamese underneath. Translations stream in word by word.
+2. They talk. The sentence they're saying right now shows in a dashed bubble, translated as they go. As soon as they move on to the next sentence, the finished one becomes its own **Them** bubble and stays put: the English translation in large text with their original Vietnamese underneath. So you can follow one sentence at a time even if they talk for a long while without pausing. Once in a while a finished bubble is corrected: a word fixed when speech-to-text hears it better, or the bubble folded back into the dashed one if the sentence turned out to carry on.
 3. To reply, hold the talk button (or <kbd>Space</kbd>) and speak English. Or tap it, speak, and tap again.
-4. Let go (or tap again). Your sentence appears as a **You** bubble, the Vietnamese translation streams in, and then it is spoken in your voice.
-5. While your voice plays, the mic pauses. When it finishes, the app goes back to listening for Vietnamese.
+4. While you talk, your words appear in a dashed **You** bubble with the Vietnamese translation building up above them. It is re-translated as speech-to-text corrects itself, so it may change a little as you go.
+5. Let go (or tap again). The bubble becomes a finished **You** bubble and is spoken in your voice. If the live translation had already caught up with your last words, it is used as is and the voice starts straight away; otherwise the rest streams in first.
+6. While your voice plays, the word being spoken is lit up so you (and they) can read along, and the mic pauses. When it finishes, the app goes back to listening for Vietnamese.
 
 Anything you finish saying while still holding waits until you let go before it's spoken. You can say several sentences in one go. Each sentence becomes its own bubble and they're spoken in order.
 
