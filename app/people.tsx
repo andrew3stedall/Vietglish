@@ -33,6 +33,19 @@ export type Speaker = {
 
 export const MIN_SECONDS = 2;
 
+/** How much of your own voice is saved (it learns from sentences said while holding the talk button). */
+export type MyVoice = { seconds: number; ready: boolean; needed: number };
+
+/** Server's verdict on whether a sentence was you. */
+export type MeVerdict = { score: number; isMe: boolean; settled: boolean };
+
+export async function fetchMyVoice(init?: RequestInit): Promise<MyVoice> {
+  const r = await fetch("/api/voiceprints/me", { cache: "no-store", ...init });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error ?? `HTTP ${r.status}`);
+  return d.myVoice as MyVoice;
+}
+
 export async function fetchPeople(): Promise<Person[]> {
   const r = await fetch("/api/voiceprints", { cache: "no-store" });
   const d = await r.json().catch(() => ({}));
@@ -191,5 +204,35 @@ export function SavedPeople({
         ))}
       </ul>
     </details>
+  );
+}
+
+/** Whether the app knows your voice yet. Hands-free uses it to tell you from them by voice. */
+export function MyVoiceStatus({ voice, onForget }: { voice: MyVoice | null; onForget: () => void }) {
+  if (!voice) return null;
+  return (
+    <div className="setting my-voice">
+      <span className="setting-label">Recognise me</span>
+      {voice.ready ? (
+        <span className="my-voice-row">
+          <span title="Hands-free tells you apart from them by voice, whatever language you speak">✓ Knows your voice</span>
+          <button
+            type="button"
+            className="forget"
+            onClick={() => {
+              if (window.confirm("Forget your voice? It will start learning it again next time you hold the button.")) {
+                onForget();
+              }
+            }}
+          >
+            Forget
+          </button>
+        </span>
+      ) : (
+        <span className="my-voice-row" title="Saved only on this computer, as a voiceprint (not a recording)">
+          Learning: {voice.seconds.toFixed(0)} of {voice.needed} s. Hold the button and talk.
+        </span>
+      )}
+    </div>
   );
 }

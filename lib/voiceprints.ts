@@ -9,6 +9,9 @@
 //   short clips are unreliable: ~2 s is the least that matched well in testing.
 // - Saved people live in data/voiceprints.json (git-ignored). Only voiceprints are stored,
 //   never audio. The model is downloaded to models/ on first use.
+// - The same file holds "me": the app owner's own voiceprint, learned from every sentence said
+//   while holding the talk button (that is always them). Hands-free uses it to tell the owner
+//   from everyone else by voice rather than by language.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -31,6 +34,14 @@ export const MIN_SECONDS = 2;
 /** Clips shorter than this are skipped: too little voice to say anything. */
 const MIN_CLIP_SECONDS = 0.5;
 const ACC_TTL_MS = 3 * 60 * 60_000;
+/** Similarity to your own voiceprint needed to call a sentence yours. */
+const ME_THRESHOLD = Number(process.env.VOICEPRINT_ME_THRESHOLD) || THRESHOLD;
+/** Speech needed before your own voiceprint is used to decide who is talking. */
+export const ME_MIN_SECONDS = 6;
+/** Held-button clips shorter than this don't teach it your voice. */
+const ME_MIN_CLIP_SECONDS = 1;
+/** The weight of your stored voiceprint is capped at this many seconds, so it keeps adapting. */
+const ME_MAX_WEIGHT_SECONDS = 120;
 
 export type Person = {
   id: string;
@@ -42,6 +53,11 @@ export type Person = {
   updatedAt: string;
 };
 type StoredPerson = Person & { embedding: number[] };
+type StoredMe = { embedding: number[]; seconds: number; updatedAt: string };
+type Store = { people: StoredPerson[]; me?: StoredMe };
+
+/** How much of your own voice is saved. */
+export type MyVoice = { seconds: number; ready: boolean; needed: number };
 
 export type Match = { id: string; name: string; notes: string; score: number };
 
@@ -128,20 +144,24 @@ export function heard(key: string): { embedding: Float32Array; seconds: number }
 
 // ---- saved people ---------------------------------------------------------------
 
-function load(): StoredPerson[] {
+function loadStore(): Store {
   try {
-    return JSON.parse(fs.readFileSync(STORE_PATH, "utf8")).people ?? [];
+    const d = JSON.parse(fs.readFileSync(STORE_PATH, "utf8"));
+    return { people: d.people ?? [], me: d.me ?? undefined };
   } catch {
-    return [];
+    return { people: [] };
   }
 }
 
-function save(people: StoredPerson[]) {
+function saveStore(store: Store) {
   fs.mkdirSync(path.dirname(STORE_PATH), { recursive: true });
   const tmp = `${STORE_PATH}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ version: 1, people }, null, 1), { mode: 0o600 });
+  fs.writeFileSync(tmp, JSON.stringify({ version: 1, ...store }, null, 1), { mode: 0o600 });
   fs.renameSync(tmp, STORE_PATH);
 }
+
+const load = () => loadStore().people;
+const save = (people: StoredPerson[]) => saveStore({ ...loadStore(), people });
 
 const strip = ({ embedding: _e, ...p }: StoredPerson): Person => p;
 
@@ -220,4 +240,66 @@ export function forgetPerson(id: string): boolean {
   if (next.length === people.length) return false;
   save(next);
   return true;
+}
+
+// ---- your own voice -------------------------------------------------------------
+
+function myVoiceOf(me: StoredMe | undefined): MyVoice {
+  const seconds = Number((me?.seconds ?? 0).toFixed(1));
+  return { seconds, ready: seconds >= ME_MIN_SECONDS, needed: ME_MIN_SECONDS };
+}
+
+export function myVoice(): MyVoice {
+  return myVoiceOf(loadStore().me);
+}
+
+/** Add a clip that is certainly you (said while holding the talk button) to your voiceprint. */
+export function learnMe(emb: Float32Array, seconds: number): MyVoice {
+  const store = loadStore();
+  if (seconds < ME_MIN_CLIP_SECONDS) return myVoiceOf(store.me);
+  const old = store.me;
+  const w0 = old ? Math.min(old.seconds, ME_MAX_WEIGHT_SECONDS) : 0;
+  const merged = old ? unit(old.embedding.map((x, i) => x * w0 + emb[i] * seconds)) : emb;
+  store.me = {
+    embedding: Array.from(merged),
+    seconds: (old?.seconds ?? 0) + seconds,
+    updatedAt: new Date().toISOString(),
+  };
+  saveStore(store);
+  return myVoiceOf(store.me);
+}
+
+export function forgetMe() {
+  const store = loadStore();
+  delete store.me;
+  saveStore(store);
+}
+
+export type MeVerdict = {
+  /** Similarity to your voice of the voiceprint the verdict is based on. */
+  score: number;
+  isMe: boolean;
+  /** Based on enough of this speaker's voice, and far enough from the line, to trust for their later sentences too. */
+  settled: boolean;
+};
+
+/**
+ * Is this you? Judged on the clip itself when it's long enough, otherwise on everything heard
+ * from the same speaker. Null when your voice isn't saved yet or there's too little to go on.
+ */
+export function judgeMe(clip: Float32Array | null, clipSeconds: number, key: string | null): MeVerdict | null {
+  const me = loadStore().me;
+  if (!me || me.seconds < ME_MIN_SECONDS) return null;
+  const h = key ? heard(key) : null;
+  const heardScore = h && h.seconds >= MIN_SECONDS ? cosine(h.embedding, me.embedding) : null;
+  const clipScore = clip ? cosine(clip, me.embedding) : null;
+  // Clips under ~2 s were unreliable in testing; prefer everything heard from the speaker then.
+  const score = clipScore !== null && (clipSeconds >= MIN_SECONDS || heardScore === null) ? clipScore : heardScore;
+  if (score === null) return null;
+  const settled = heardScore !== null && h!.seconds >= 2 * MIN_SECONDS && Math.abs(heardScore - ME_THRESHOLD) >= 0.1;
+  return {
+    score: Number(score.toFixed(3)),
+    isMe: (settled ? heardScore! : score) >= ME_THRESHOLD,
+    settled,
+  };
 }

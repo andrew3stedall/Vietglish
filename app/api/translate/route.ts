@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { SYSTEM_PROMPT, buildUserMessage, type ContextLine, type Direction } from "@/lib/prompt";
+import { getLanguage } from "@/lib/languages";
+import { buildUserMessage, systemPrompt, type ContextLine, type Direction } from "@/lib/prompt";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +15,8 @@ const FALLBACKS = /^claude-(opus-5|sonnet-5-5|fable-5|mythos-5)/.test(MODEL);
 type Body = {
   text?: string;
   direction?: Direction;
+  /** Which language screen is asking, e.g. "hinglish". */
+  lang?: string;
   context?: ContextLine[];
   notes?: string;
   /** The speaker hasn't finished; translate the fragment without completing it. */
@@ -24,8 +27,12 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as Body;
   const text = body.text?.trim();
   const direction = body.direction;
-  if (!text || (direction !== "vi-en" && direction !== "en-vi")) {
+  if (!text || (direction !== "to-en" && direction !== "from-en")) {
     return Response.json({ error: "text and direction are required" }, { status: 400 });
+  }
+  const lang = getLanguage(body.lang);
+  if (!lang) {
+    return Response.json({ error: `Unknown language "${body.lang ?? ""}".` }, { status: 400 });
   }
   const context = Array.isArray(body.context) ? body.context.slice(-8) : [];
 
@@ -37,11 +44,11 @@ export async function POST(req: Request) {
     ...(FALLBACKS
       ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }
       : {}),
-    system: SYSTEM_PROMPT,
+    system: systemPrompt(lang),
     messages: [
       {
         role: "user",
-        content: buildUserMessage(text, direction, context, body.notes ?? "", body.partial === true),
+        content: buildUserMessage(lang, text, direction, context, body.notes ?? "", body.partial === true),
       },
     ],
   });

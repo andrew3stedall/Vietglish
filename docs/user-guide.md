@@ -1,12 +1,12 @@
 # User guide
 
-How to use Vietglish in a real conversation.
+How to use Vietglish in a real conversation. Everything here applies to every language screen (Vietglish for Vietnamese, Hinglish for Hindi); only the language changes.
 
 ## The screen
 
 ```
 ┌───────────────────────────────────────────────────────────┐
-│ Vietglish                              Translate mode [●] │  ← master on/off
+│ Vietglish ▾                            Translate mode [●] │  ← language menu, master on/off
 ├───────────────────────────────────────────────────────────┤
 │ My voice [My clone ▾]        Hands-free [ ]               │
 │ Read English to me [ ]  Who am I talking to? [_________]  │  ← settings
@@ -33,11 +33,13 @@ How to use Vietglish in a real conversation.
 
 | Control | What it does |
 | --- | --- |
+| **Screen name (Vietglish ▾)** | Opens the language menu. Pick another language to switch to its screen (e.g. Hinglish for Hindi, at `/hinglish`). Switching stops the mic and starts an empty conversation. Bookmark a screen's address to open it directly. |
 | **Translate mode** | Turns the microphone on and off. When off, nothing is recorded or sent anywhere. Turning it off also stops any voice that is playing. |
 | **My voice** | Which of your ElevenLabs voices speaks your Vietnamese lines. Your own (cloned, professional and designed) voices are listed first. The choice is remembered in this browser. |
 | **Hands-free** | When on, you don't hold the button. Each sentence's language decides who said it. See [Hands-free](#2-hands-free). Remembered in this browser. |
 | **Read English to me** | Reads their translated lines aloud with your browser's built-in English voice, for when you can't look at the screen. The mic pauses while it reads. Remembered in this browser. |
-| **Who am I talking to?** | A short note sent with every translation so Claude picks the right Vietnamese pronouns and tone. Remembered in this browser. |
+| **Recognise me** | Whether the app knows your voice yet. It learns from everything you say while holding the talk button, and hands-free then tells you from them by voice. **Forget** deletes it. See [Recognising your own voice](#recognising-your-own-voice). |
+| **Who am I talking to?** | A short note sent with every translation so Claude picks the right pronouns, politeness and tone (Vietnamese anh/chị/cô…, Hindi आप/तुम and -जी). On Hinglish, saying whether you're a man or a woman helps too, since Hindi verbs change with gender. Remembered in this browser, separately for each language. |
 | **Talk button** | Hold to speak English. Release to translate and speak. Pressing it also cuts off any voice that is still playing. |
 | <kbd>Space</kbd> | Same as holding the talk button, as long as you're not typing in the note box. |
 | **Your Vietnamese line** | Tap or click it to hear it again. |
@@ -76,6 +78,16 @@ Turn on **Hands-free** and nobody presses anything. The speech-to-text service d
 - English → a **You** bubble, translated into Vietnamese and spoken in your voice.
 
 The talk button changes to **Hold to force English**. Use it if the app keeps mistaking one of your sentences for Vietnamese.
+
+#### Recognising your own voice
+
+Once the app knows your voice, hands-free decides who is talking **by voice instead of by language**. A sentence in your voice is always yours, even if it was detected as Vietnamese or Hindi, and their English (common in Hinglish) stays on their side.
+
+- **It learns by itself.** Everything you say while holding the talk button is certainly you, so each of those sentences adds to your voiceprint. After about 6 seconds of speech, **Recognise me** in the settings shows **✓ Knows your voice**, and the status line says "knows your voice". Before that, it shows how much it has heard.
+- **It keeps learning** every time you hold the button, so it gets more reliable and keeps up with different rooms and mics.
+- It is shared by every language screen and kept after reloads, in `data/voiceprints.json`, like saved people.
+- **Forget** next to it deletes your voiceprint. Do that if someone else spoke while you held the button and it starts getting confused.
+- Very short sentences carry too little voice to judge on their own. Once you've said a few sentences in a session, your short replies follow the rest of your voice. If the voice check can't decide, or takes longer than 2 seconds, the sentence goes by its language as before.
 
 Hands-free works best with full sentences. Very short replies like "dạ", "ừ" or "ok" can be put on the wrong side. If that happens a lot, switch back to hold-to-talk.
 
@@ -133,6 +145,6 @@ Without a note, Claude uses the earlier conversation as a guide and otherwise ch
 ## What is and isn't kept
 
 - The conversation is only in the open page. Reloading or closing the tab erases it.
-- Voices you chose to remember are kept as voiceprints in `data/voiceprints.json` on the computer running the app, until you **Forget** them or delete the file.
+- Voices you chose to remember, and your own voice, are kept as voiceprints in `data/voiceprints.json` on the computer running the app, until you **Forget** them or delete the file.
 - Your voice choice, the note, and the two switches are saved in this browser (`localStorage`) so they're there next time.
 - See [Configuration → What the browser remembers](configuration.md#what-the-browser-remembers) for the exact keys.

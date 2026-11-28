@@ -73,8 +73,8 @@ sequenceDiagram
   E-->>S: partial_transcript "Con ăn cơm..."
   S-->>U: onInterim → "hearing" bubble
   E-->>S: committed_transcript "Con ăn cơm chưa?"
-  S-->>U: onFinal(text, "vi")
-  U->>T: POST {text, direction: "vi-en", context, notes}
+  S-->>U: onFinal(text, "them")
+  U->>T: POST {lang, text, direction: "to-en", context, notes}
   T->>C: messages.stream(...)
   C-->>T: text deltas
   T-->>U: streamed plain text
@@ -98,18 +98,18 @@ sequenceDiagram
   S->>E: finish Vietnamese session, open English session
   Note over S: audio is queued until the new socket is open
   S->>E: audio chunks
-  U->>S: button up → set("vi")
+  U->>S: button up → set("them")
   S->>E: final chunk with commit=true, then close
   E-->>S: committed_transcript "Yes I have, thank you."
   S-->>U: onFinal(text, "en")
-  U->>T: POST {text, direction: "en-vi", ...}
+  U->>T: POST {lang, text, direction: "from-en", ...}
   T-->>U: streamed "Dạ con ăn rồi, cảm ơn cô."
   U->>S: set(null) while speaking
-  U->>V: audio.src = /api/tts?voiceId=…&text=…
+  U->>V: audio.src = /api/tts?lang=…&voiceId=…&text=…
   V->>X: POST /v1/text-to-speech/{voice}/stream
   X-->>V: mp3 bytes
   V-->>U: mp3 bytes (plays as they arrive)
-  U->>S: playback ended → set("vi")
+  U->>S: playback ended → set("them")
 ```
 
 Pointing an `<audio>` element at a `GET` URL is deliberate. The browser starts playing as soon as the first bytes arrive, without waiting for the whole clip.
@@ -124,7 +124,7 @@ const want =
 : talking    ? "en"     // button or Space held
 : speaking   ? null     // app is playing audio: don't transcribe ourselves
 : handsFree  ? "auto"
-:              "vi";
+:              "them";   // their language (Vietnamese, Hindi…)
 ```
 
 ```mermaid
@@ -152,9 +152,9 @@ stateDiagram-v2
 
 | Mode | Scribe query parameters | Transcript event used | Language of the result |
 | --- | --- | --- | --- |
-| `"vi"` | `language_code=vi` | `committed_transcript` | Always Vietnamese → "Them" |
+| `"them"` | `language_code=` the screen's code (`vi`, `hi`…) | `committed_transcript` | Always their language → "Them" |
 | `"en"` | `language_code=en` | `committed_transcript` | Always English → "You" |
-| `"auto"` | `include_language_detection=true&include_timestamps=true` | `committed_transcript_with_timestamps` | From its `language_code`. If that's missing or another language, the text is checked for Vietnamese letters (ă, ơ, ư, đ, tone marks…). |
+| `"auto"` | `include_language_detection=true&include_timestamps=true` | `committed_transcript_with_timestamps` | From its `language_code`. If that's missing or another language, the text is checked for the language's own letters (`letters` in `lib/languages.ts`: Vietnamese tone marks, Devanagari…), and any other non-Latin script also counts as them (e.g. Hindi heard as Urdu). |
 | `null` | no session | — | Mic stays open but audio is dropped |
 
 Every session uses `model_id` from the server (default `scribe_v3_live`), `audio_format=pcm_16000` and `commit_strategy=vad`.
@@ -179,7 +179,7 @@ Each `Session` is one WebSocket with one fixed mode. Switching modes calls `fini
 - **Connecting:** the session takes a token, opens the socket and queues incoming audio (up to 150 chunks, 15 s). On `open` it flushes the queue in order.
 - **Finishing:** it stops accepting audio and sends 100 ms of silence with `commit: true` to force out the last sentence. It closes when the committed transcript arrives, or after 2.5 s if nothing comes back. If it was never sent any audio, it closes straight away.
 - **Results from a finishing session** still go through `onFinal` with that session's language. This is why releasing the button doesn't lose your last sentence even though a Vietnamese session has already started.
-- **Parking their session:** a `vi` or `auto` session isn't finished when you hold the button or the voice plays. It is parked: it gets 100 ms of silence for every mic chunk instead of the mic itself, and resumes when the listener returns to the same mode. Scribe closes a socket after about 15 s with no audio at all, but stays open on silence (tested for 30 s), so speaker labels keep pointing at the same people across your replies. A parked session that drops is forgotten without an error, and the next one starts fresh.
+- **Parking their session:** a `them` or `auto` session isn't finished when you hold the button or the voice plays. It is parked: it gets 100 ms of silence for every mic chunk instead of the mic itself, and resumes when the listener returns to the same mode. Scribe closes a socket after about 15 s with no audio at all, but stays open on silence (tested for 30 s), so speaker labels keep pointing at the same people across your replies. A parked session that drops is forgotten without an error, and the next one starts fresh.
 - **Speaker labels:** their sessions connect with `diarize=true` (only `scribe_v3_live` supports it; `ELEVENLABS_DIARIZE=off` disables it). Each commit is held until its `diarized_transcript` arrives (up to 1.2 s; it usually takes about 0.1 s). The words are then grouped into same-speaker runs, and each run becomes its own `onFinal` with `{ session, speaker }`. One-word blips in the middle of a sentence join their neighbour. In auto mode the order is `committed_transcript` (with `segment_index`), then `diarized_transcript`, then `committed_transcript_with_timestamps` (language tag, no `segment_index`), so the last of these is matched to the most recent commit. `speakers_merged` is passed to the UI, which relabels the merged speaker's bubbles.
 - **Unexpected close:** if the current session drops, the listener reconnects with exponential backoff: 0.5 s, 1 s, 2 s, 4 s, then 8 s at most. The backoff resets once a session has stayed up for 10 s.
 
@@ -195,7 +195,7 @@ Committed text is dropped if it is empty, contains no letters or digits, or is e
 
 `/api/translate` sends one request per finished sentence. Its parts are:
 
-- **System prompt** (`lib/prompt.ts` → `SYSTEM_PROMPT`). Describes the interpreter role. Output must be only the translation. Speech recognition errors should be inferred from context. Vietnamese pronouns should follow the relationship. Numbers should be written the way they're spoken.
+- **System prompt** (`lib/prompt.ts` → `systemPrompt(lang)`). Describes the interpreter role. Output must be only the translation. Speech recognition errors should be inferred from context. Pronouns and politeness should follow the relationship. Numbers should be written the way they're spoken. The language-specific lines come from that language's `prompt` in `lib/languages.ts`.
 - **User message** (`buildUserMessage`), made of three XML-tagged sections:
   - `<speaker_notes>`: the "Who am I talking to?" note, if any.
   - `<conversation_so_far>`: the last 8 finished turns, both original and translation.
@@ -222,6 +222,14 @@ Scribe's speaker labels only last for one connection, so recognising people acro
 3. Voiceprints for a key are averaged, weighted by seconds. From 2 s onwards the average is compared with every saved person by cosine similarity. It's a match at ≥ 0.6 (`VOICEPRINT_THRESHOLD`) if it also beats the runner-up by 0.08. People the user rejected for that speaker are excluded.
 4. Saving a person stores the averaged voiceprint. Saving again folds new audio in, with the old voiceprint's weight capped at 60 s so it can still adapt.
 
+### Your own voice
+
+The same file keeps one more voiceprint, `me`, which hands-free uses to tell you from everyone else whatever language is spoken.
+
+- **Learning:** sentences from an `"en"` session (talk button held) are always you. That session isn't diarized, so its clip is everything sent since the previous sentence, capped at 30 s. The browser POSTs it to `/api/voiceprints/identify?me=learn`, which folds it into `me` (clips under 1 s skipped, old weight capped at 120 s). `GET /api/voiceprints/me` reports `{ seconds, ready, needed }`; `DELETE` forgets it. It counts as ready from 6 s.
+- **Deciding:** in `"auto"` mode with `me` ready, each final waits for a voice check before it becomes a bubble. The clip comes from the diarized speaker run, or from the word timings in `committed_transcript_with_timestamps` when there are no speaker labels. The identify route returns `me: { score, isMe, settled }`. The score is the clip's similarity to `me` when the clip is at least 2 s long, otherwise the similarity of everything heard from that speaker key. It counts as you at ≥ `VOICEPRINT_ME_THRESHOLD`. With 4 s heard from a speaker and their average at least 0.1 from the line, the verdict is `settled`, and the browser remembers it for that speaker's later sentences without asking again.
+- **Fallbacks:** no audio, no verdict, or no answer within 2 s means the sentence goes by its language. Bubbles are added in the order they were heard, even if one check is slower.
+
 Testing with synthesised Vietnamese from four ElevenLabs voices: 2.7 s clips from the same voice scored 0.70–0.80 against a 5 s enrolment, and different voices at most 0.62. 1.3 s clips were unreliable (0.47–0.68). WeSpeaker ResNet34 (VoxCeleb) was also tried and mixed up two male voices, so it wasn't used. Real voices in a noisy room will score lower, and the threshold may need tuning.
 
 The model is downloaded on first use from the sherpa-onnx GitHub releases. `sherpa-onnx-node` is a native addon with prebuilt binaries for Linux, macOS and Windows; it is listed in `serverExternalPackages` so Next.js loads it from `node_modules` instead of bundling it.
@@ -238,5 +246,6 @@ The model is downloaded on first use from the sherpa-onnx GitHub releases. `sher
 | Settings (voice, note, switches) | Browser `localStorage` | Until you clear site data |
 | Speaker audio clips (their side, while diarizing) | Browser → local server only, for voice recognition | Not stored. Only an averaged voiceprint is kept in server memory for up to 3 hours. |
 | Voiceprints of people you chose to remember | `data/voiceprints.json` on the server's disk (mode 600) | Until you Forget them or delete the file |
+| Your own voiceprint, learned from talk-button sentences | Browser → local server only; kept in `data/voiceprints.json` | Until you Forget it or delete the file |
 
 The server runs on your computer, but `next dev` listens on every network interface by default, so other devices on the same network can open it. Anyone who can reach it can spend your API credit, so only run it on networks you trust. To limit it to this computer, start it with `npm run dev -- -H 127.0.0.1`.
