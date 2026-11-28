@@ -137,6 +137,7 @@ const notesKey = (slug: string) => `${slug}.notes`;
 const VOICE_KEY = "vietglish.voice";
 const READ_EN_KEY = "vietglish.readEnglish";
 const HANDS_FREE_KEY = "vietglish.handsFree";
+const ONLY_TWO_KEY = "vietglish.onlyTwo"; // on unless set to "0"
 
 function load(key: string) {
   try {
@@ -174,6 +175,7 @@ export function Translator({ slug }: { slug: string }) {
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voiceId, setVoiceId] = useState<string | null>(null);
   const [readEnglish, setReadEnglish] = useState(false);
+  const [onlyTwo, setOnlyTwo] = useState(true);
   const [handsFree, setHandsFree] = useState(false);
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -221,6 +223,7 @@ export function Translator({ slug }: { slug: string }) {
     setNotes(load(NOTES_KEY) ?? "");
     setReadEnglish(load(READ_EN_KEY) === "1");
     setHandsFree(load(HANDS_FREE_KEY) === "1");
+    setOnlyTwo(load(ONLY_TWO_KEY) !== "0");
     audioRef.current = new Audio();
     const audio = audioRef.current;
     const stopAudio = () => {
@@ -753,6 +756,10 @@ export function Translator({ slug }: { slug: string }) {
     return () => l.release();
   }, []);
 
+  useEffect(() => {
+    listenerRef.current?.setOnlyTwo(onlyTwo);
+  }, [onlyTwo]);
+
   // Decide what the mic should be listening for.
   useEffect(() => {
     if (demoRef.current) return;
@@ -921,6 +928,19 @@ export function Translator({ slug }: { slug: string }) {
                 <SwitchThumb />
               </Switch>
               <FieldDescription>Also speak their words aloud once translated.</FieldDescription>
+            </Field>
+            <Field className="field switch-field">
+              <FieldLabel>Only {lang.name} + English</FieldLabel>
+              <Switch
+                checked={onlyTwo}
+                onCheckedChange={(next) => {
+                  setOnlyTwo(next);
+                  save(ONLY_TWO_KEY, next ? "1" : "0");
+                }}
+              >
+                <SwitchThumb />
+              </Switch>
+              <FieldDescription>Stops speech-to-text guessing other languages. Turn off if someone switches to a third.</FieldDescription>
             </Field>
             <Field className="field">
               <FieldLabel>Who am I talking to?</FieldLabel>

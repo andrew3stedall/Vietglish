@@ -45,6 +45,7 @@ How to use Vietglish in a real conversation. Everything here applies to every la
 | Setting | What it does |
 | --- | --- |
 | **Voice for your replies** | Which of your ElevenLabs voices speaks your Vietnamese lines. Your own (cloned, professional and designed) voices are listed first. Remembered in this browser. |
+| **Only Vietnamese + English** | On by default. Speech-to-text only considers the screen's language and English, so it stops guessing other languages. Turn it off if someone switches to a third language. The label follows the screen (**Only Hindi + English** on Hinglish). See [Only two languages](#only-two-languages). Remembered in this browser. |
 | **Read English to me** | Reads their translated lines aloud with your browser's built-in English voice, for when you can't look at the screen. The mic pauses while it reads. Remembered in this browser. |
 | **Who am I talking to?** | A short note sent with every translation so Claude picks the right pronouns, politeness and tone (Vietnamese anh/chị/cô…, Hindi आप/तुम and -जी). On Hinglish, saying whether you're a man or a woman helps too, since Hindi verbs change with gender. Remembered in this browser, separately for each language. |
 | **Recognising you in hands-free** | Whether the app knows your voice yet. It learns from everything you say with the talk button, and hands-free then tells you from them by voice. **Forget** deletes it. See [Recognising your own voice](#recognising-your-own-voice). |
@@ -98,6 +99,15 @@ Once the app knows your voice, hands-free decides who is talking **by voice inst
 - Very short sentences carry too little voice to judge on their own. Once you've said a few sentences in a session, your short replies follow the rest of your voice. If the voice check can't decide, or takes longer than 2 seconds, the sentence goes by its language as before.
 
 Hands-free works best with full sentences. Very short replies like "dạ", "ừ" or "ok" can be put on the wrong side. If that happens a lot, switch back to hold-to-talk.
+
+#### Only two languages
+
+Left to itself, the speech-to-text service guesses from dozens of languages, and an unclear Vietnamese sentence can come out as some other language. With **Only Vietnamese + English** on (the default), it only chooses between the two:
+
+- **Hands-free:** each sentence is heard as Vietnamese or English. Which side it goes on is decided from the text: Vietnamese tone marks mean them, plain English means you (or by voice, once the app knows yours).
+- **Hold-to-talk:** their side already expects Vietnamese; English is now the only other language it will consider, which helps with English words dropped into Vietnamese.
+
+It narrows the guess, not what can be written: if someone really does speak a third language, the service may still write it out. Turn the switch off when a conversation needs more than two languages.
 
 ### Several people talking
 
@@ -154,5 +164,5 @@ Without a note, Claude uses the earlier conversation as a guide and otherwise ch
 
 - The conversation is only in the open page. Reloading or closing the tab erases it.
 - Voices you chose to remember, and your own voice, are kept as voiceprints in `data/voiceprints.json` on the computer running the app, until you **Forget** them or delete the file.
-- Your voice choice, the note, and the two switches are saved in this browser (`localStorage`) so they're there next time.
+- Your voice choice, the note, and the switches are saved in this browser (`localStorage`) so they're there next time.
 - See [Configuration → What the browser remembers](configuration.md#what-the-browser-remembers) for the exact keys.
