@@ -10,7 +10,7 @@ flowchart LR
     MIC[Microphone] --> WK[Audio worklet<br/>16 kHz PCM, 100 ms chunks]
     WK --> SL[ScribeListener<br/>lib/scribe.ts]
     UI[Translator screen<br/>app/translator.tsx]
-    AUD[Audio element]
+    AUD[Speech player<br/>lib/speech-out.ts]
   end
 
   subgraph "Local Next.js server"
@@ -30,7 +30,8 @@ flowchart LR
   SL <-->|"WebSocket: audio out, text back"| SCRIBE
   SL -- finished sentence --> UI
   UI -- sentence + context --> TR -- streamed --> CLAUDE
-  UI -- "your Vietnamese line" --> AUD -- GET --> TTS -- streamed mp3 --> ELTTS
+  UI -- "your Vietnamese line" --> AUD -- POST --> TTS -- "PCM + word timings" --> ELTTS
+  AUD -- "word being spoken" --> UI
   UI --> VO --> ELTTS
 ```
 
@@ -47,8 +48,10 @@ The only connection that goes from the browser straight to a cloud service is th
 | `lib/scribe.ts` | Browser | Mic capture, resampling, Scribe WebSocket sessions, token prefetching, reconnects. |
 | `lib/prompt.ts` | Both | The translation system prompt and the per-request user message builder. Shared types. |
 | `lib/elevenlabs.ts` | Server | ElevenLabs base URL and API key helpers. |
+| `lib/sentences.ts` | Browser | Splits their speech into sentences and decides which get their own bubble while they're still talking. |
+| `lib/speech-out.ts` | Browser | Plays `/api/tts` as it streams in (PCM on an `AudioContext`) and reports which character is being spoken, for the read-along highlight. |
 | `app/api/translate/route.ts` | Server | Streams a translation from Claude. |
-| `app/api/tts/route.ts` | Server | Streams speech from ElevenLabs in the chosen voice. |
+| `app/api/tts/route.ts` | Server | Streams speech from ElevenLabs in the chosen voice, with per-character timings. |
 | `app/api/voices/route.ts` | Server | Lists your ElevenLabs voices. |
 | `app/api/scribe-token/route.ts` | Server | Creates a single-use speech-to-text token. |
 | `app/people.tsx` | Browser | The speaker dialog (name, notes, remember voice) and the saved-voices list. |
@@ -72,6 +75,7 @@ sequenceDiagram
   S->>E: input_audio_chunk (base64)
   E-->>S: partial_transcript "Con ăn cơm..."
   S-->>U: onInterim → "hearing" bubble
+  U->>T: POST {..., partial: true} (live draft, see below)
   E-->>S: committed_transcript "Con ăn cơm chưa?"
   S-->>U: onFinal(text, "them")
   U->>T: POST {lang, text, direction: "to-en", context, notes}
@@ -98,22 +102,46 @@ sequenceDiagram
   S->>E: finish Vietnamese session, open English session
   Note over S: audio is queued until the new socket is open
   S->>E: audio chunks
+  E-->>S: partial_transcript "Yes I have"
+  S-->>U: onInterim(text, "en")
+  U->>T: POST {lang, text, direction: "from-en", partial: true}
+  T-->>U: streamed "Dạ con ăn rồi" (live draft above your words)
   U->>S: button up → set("them")
   S->>E: final chunk with commit=true, then close
   E-->>S: committed_transcript "Yes I have, thank you."
   S-->>U: onFinal(text, "en")
-  U->>T: POST {lang, text, direction: "from-en", ...}
+  Note over U: draft made from these exact words? use it (no new request)
+  U->>T: otherwise POST {lang, text, direction: "from-en", ...}
   T-->>U: streamed "Dạ con ăn rồi, cảm ơn cô."
   U->>S: set(null) while speaking
-  U->>V: audio.src = /api/tts?lang=…&voiceId=…&text=…
-  V->>X: POST /v1/text-to-speech/{voice}/stream
-  X-->>V: mp3 bytes
-  V-->>U: mp3 bytes (plays as they arrive)
+  U->>V: POST /api/tts {lang, voiceId, text}
+  V->>X: POST /v1/text-to-speech/{voice}/stream/with-timestamps
+  X-->>V: NDJSON: PCM + character timings
+  V-->>U: NDJSON (plays as it arrives, word lit up as it's said)
   U->>S: playback ended → set("them")
 ```
 
-Pointing an `<audio>` element at a `GET` URL is deliberate. The browser starts playing as soon as the first bytes arrive, without waiting for the whole clip.
+### Live drafts
 
+While anyone is still talking, the partial transcript is translated over and over so the bubble can be read as it's said: their words into English, and your words (talk button held, or English heard in hands-free) into their language. The requests carry `partial: true`, which tells Claude the sentence may stop mid-way and not to guess the ending.
+
+- **One at a time.** When a draft finishes, the newest partial transcript gets the next one, if its words changed, and at most every 300 ms. A new draft only replaces the one on screen once it's at least as long (or finished), so a correction doesn't make the text flicker.
+- **Corrections.** Speech-to-text revises its partial transcript as it hears more. Each revision gets a fresh draft, so the translation corrects itself too.
+- **Their side shows one sentence.** The live bubble on their side only holds the sentence still being said; the ones before it already have bubbles (next section).
+- **Handing over.** When a sentence is committed, the draft made from exactly those words (ignoring case and punctuation) becomes its translation: used as is if finished, or followed to the end if still streaming. Only if no draft matches, or the sentence turned out to be the other side's, is it translated again; the live draft is shown meanwhile. For your replies this means the voice usually starts as soon as you let go.
+
+
+### Their speech, one sentence at a time
+
+Scribe only commits when the speaker pauses (about 1.5–2 s of silence), so someone who talks without stopping can fill a single commit with many sentences. Its partial transcript is always the whole stretch so far, punctuated as it goes. Without help the live bubble would hold a whole monologue whose translation keeps reshuffling. `SentenceTracker` in `lib/sentences.ts` turns that into one bubble per sentence:
+
+- **Splitting.** A sentence ends at `. ? ! … ।` followed by a space and more words. A full stop on the last words heard doesn't count: Scribe often puts one there and moves it once more words arrive ("…mấy con cá?" then "…mấy con cá rất tươi.").
+- **Locking.** A finished sentence gets its own bubble once it reads the same in two partial transcripts in a row. Repeats don't count, because Scribe sends most partials twice. The bubble is translated in full (or takes over a live draft made from exactly those words). The live bubble and its draft move on to the rest. In a test with 11 s of unbroken Vietnamese, each sentence got its bubble about a second after it ended; the commit came 2 s after the last word.
+- **Corrections while they talk.** If Scribe revises a locked sentence's words, its bubble is translated again with the old translation greyed meanwhile. If the boundary disappears (the sentence ran on), the bubble is taken down and its words go back into the live bubble.
+- **At the commit.** `onCommitted` sets the stretch's bubbles aside, so a new stretch that starts while the commit waits for speaker labels starts fresh. Each final is split into sentences, and these are lined up with the bubbles in order. Same words: kept as is. Different words: translated again. A final sentence that covers several bubbles absorbs them. Sentences with no bubble get new ones. Bubbles left over after the commit's last final (`meta.last`) are removed. Speaker labels and the hands-free voice decision are only known now, so they are applied to the bubbles here; a bubble that turns out to be yours is retranslated into their language and spoken.
+- **Reading aloud** of their translations waits for the commit, because playback pauses the mic and would cut them off mid-flow.
+
+Your own replies on the talk button stay one bubble per commit.
 ## Listening modes
 
 The screen decides what the mic should listen for from four pieces of state, in `app/translator.tsx`:
@@ -213,7 +241,9 @@ Everything the app plays goes through one promise queue in `translator.tsx`, so 
 
 Interrupting (pressing the talk button, replaying a line, Stop playback, or Pause) increments a generation counter and stops the current clip. Clips queued before the interruption see the old generation and are skipped. Pause also stops translations still in flight from being spoken when they finish, and nothing starts playing while the talk button is held: a sentence finished mid-hold waits for release.
 
-If the `<audio>` element fails, it can't read the server's error message, so the app fetches the same URL once more to get the JSON error and shows it in the banner.
+Your Vietnamese lines are played by `lib/speech-out.ts`. It reads `/api/tts`'s newline-delimited JSON as it streams in and schedules each PCM chunk back to back on an `AudioContext`, so playback starts with the first chunk. If the network falls behind, the next chunk starts a little late, and the player maps the context clock back to clip time chunk by chunk. On every animation frame it finds the last character whose start time has passed and reports it; the turn's translation is split into words and the word containing that character is lit up, with the words still to come shown softer. The audio context is created (or woken) on Start, the talk button and Play, because browsers only allow audio to start after a tap or key press. Errors from the server arrive as JSON and go straight to the banner.
+
+**Read English aloud** uses the browser's `speechSynthesis`, whose `boundary` events give the character index of each word as it's read. Some network voices send no boundary events; their words then aren't lit up.
 
 ## Voice recognition
 

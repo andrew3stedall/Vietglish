@@ -3,7 +3,7 @@
 A live interpreter for talking face to face with someone who speaks Vietnamese. It runs on your own computer at `localhost`.
 
 - **Them:** tap **Start translating**. The app listens for Vietnamese and shows each sentence in English as they speak.
-- **You:** hold the big button (or tap it, or hold <kbd>Space</kbd>) and speak English. When you let go, it is translated into Vietnamese and spoken aloud in **your own ElevenLabs voice**.
+- **You:** hold the big button (or tap it, or hold <kbd>Space</kbd>) and speak English. The Vietnamese builds up on screen while you talk, and when you let go it is spoken aloud in **your own ElevenLabs voice**, with each word lit up as it's said so you can read along.
 - **Hands-free:** flip the switch and nobody has to hold anything. Once the app has learned your voice from the times you held the button, your voice decides which side a sentence is on. Until then, its language does.
 - **Other languages:** tap the language pair at the top to switch screens. **Hinglish** (`/hinglish`) does the same for Hindi; more languages are one entry each in `lib/languages.ts`.
 - **Groups:** each Vietnamese speaker gets their own tag. Save someone's voice once and the app recognises them by name next time, using a voice model that runs on your computer.

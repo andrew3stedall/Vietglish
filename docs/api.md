@@ -11,7 +11,7 @@ All routes run on the Node.js runtime and are never cached. Every error response
 | Route | Method | Purpose |
 | --- | --- | --- |
 | [`/api/translate`](#post-apitranslate) | POST | Translate one sentence, streamed |
-| [`/api/tts`](#get-apitts) | GET | Speak Vietnamese in a voice, streamed mp3 |
+| [`/api/tts`](#post-apitts) | POST | Speak Vietnamese in a voice: streamed PCM with word timings |
 | [`/api/voices`](#get-apivoices) | GET | List your ElevenLabs voices |
 | [`/api/scribe-token`](#get-apiscribe-token) | GET | Single-use token for realtime speech-to-text |
 
@@ -75,15 +75,15 @@ curl -N -X POST http://localhost:3000/api/translate \
 
 ---
 
-## `GET /api/tts`
+## `POST /api/tts`
 
-Speaks text in an ElevenLabs voice and streams the mp3 back. The browser plays it by setting this URL as an `<audio>` element's `src`, which is why it is a `GET`.
+Speaks text in an ElevenLabs voice and streams the audio back together with the time each character is spoken, so the screen can light up each word as it's said. The browser plays it with [`lib/speech-out.ts`](../lib/speech-out.ts).
 
 Source: [`app/api/tts/route.ts`](../app/api/tts/route.ts)
 
-### Query parameters
+### Request body (JSON)
 
-| Parameter | Required | Description |
+| Field | Required | Description |
 | --- | --- | --- |
 | `lang` | yes | Language screen slug, e.g. `vietglish`. Sets the `language_code` sent to ElevenLabs. |
 | `text` | yes | What to say. Cut to 2,000 characters. |
@@ -91,17 +91,34 @@ Source: [`app/api/tts/route.ts`](../app/api/tts/route.ts)
 
 ### What it sends to ElevenLabs
 
-`POST https://api.elevenlabs.io/v1/text-to-speech/{voiceId}/stream?output_format=mp3_44100_128` with:
+`POST https://api.elevenlabs.io/v1/text-to-speech/{voiceId}/stream/with-timestamps?output_format=pcm_24000` with:
 
 ```json
 { "text": "...", "model_id": "eleven_v4", "language_code": "vi" }
 ```
 
-`model_id` comes from `ELEVENLABS_MODEL`; `language_code` is the screen's language (`vi`, `hi`…).
+`model_id` comes from `ELEVENLABS_MODEL`; `language_code` is the screen's language (`vi`, `hi`…). `pcm_24000` is available on every plan (`pcm_44100` needs Pro) and needs no decoder in the browser.
 
 ### Response
 
-`200` with `Content-Type: audio/mpeg`, streamed straight through from ElevenLabs. If the browser disconnects, the request to ElevenLabs is cancelled too.
+`200` with `Content-Type: application/x-ndjson`, streamed straight through from ElevenLabs. Each line is one JSON object:
+
+```json
+{
+  "audio_base64": "AAD+//7/…",
+  "alignment": {
+    "characters": ["X", "i", "n", " "],
+    "character_start_times_seconds": [0, 0.07, 0.12, 0.2],
+    "character_end_times_seconds": [0.07, 0.12, 0.2, 0.25]
+  },
+  "normalized_alignment": { "…": "…" }
+}
+```
+
+- `audio_base64` is 16-bit little-endian mono PCM at 24 kHz.
+- `alignment` is missing or `null` on some lines. Taken together, its `characters` spell out the text sent, one entry per character, and the times count from the start of the whole clip, not from that line's audio. The timings usually arrive ahead of the audio they describe.
+
+If the browser disconnects, the request to ElevenLabs is cancelled too.
 
 ### Errors
 
@@ -109,12 +126,13 @@ Source: [`app/api/tts/route.ts`](../app/api/tts/route.ts)
 | --- | --- |
 | 400 | `text` missing, `lang` unknown, or no valid voice ID (`"Pick a voice first."`). |
 | 500 | `ELEVENLABS_API_KEY` not set. |
-| 502 | ElevenLabs returned an error. The message includes its status and the start of its reply, for example a missing permission or an unknown voice. |
+| 502 | ElevenLabs returned an error or couldn't be reached. The message includes its status and the start of its reply, for example a missing permission or an unknown voice. |
 
 ### Example
 
 ```bash
-curl -o hello.mp3 "http://localhost:3000/api/tts?voiceId=YOUR_VOICE_ID&text=Xin%20ch%C3%A0o"
+curl -X POST http://localhost:3000/api/tts -H 'Content-Type: application/json' \
+  -d '{"lang":"vietglish","voiceId":"YOUR_VOICE_ID","text":"Xin chào"}'
 ```
 
 ---

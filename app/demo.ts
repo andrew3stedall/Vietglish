@@ -26,7 +26,10 @@ export type DemoState = {
   micMode: Mode | null;
   handsFree: boolean;
   heard: { text: string; lang: SpokenLang | null } | null;
+  /** Live translation of `heard`, whichever way round it goes. */
   draft: string;
+  /** The turn being read aloud, and the character in its translation the voice has reached. */
+  reading: { id: number; char: number } | null;
   turns: DemoTurn[];
   speakers: Record<string, Speaker>;
   people: Person[];
@@ -45,8 +48,8 @@ export const DEMO_STATES = [
   "listening", // on, hands-free, them mid-sentence with a live draft
   "recognising", // a saved person recognised by voice, a new voice not yet named
   "translating", // their sentence and your reply both still translating
-  "talking", // holding the talk button
-  "speaking", // your reply playing aloud
+  "talking", // holding the talk button, your reply translating as you speak
+  "speaking", // your reply playing aloud, the word being spoken lit up
   "error", // a failed translation, and the mic blocked with a way to retry
   "reconnecting", // the speech-to-text connection dropped and is coming back
   "people", // the People dialog for a recognised person
@@ -107,6 +110,7 @@ export function demoState(name: string, lang: Language): DemoState | null {
     handsFree: true,
     heard: null,
     draft: "",
+    reading: null,
     turns: convo,
     speakers,
     people: [elder],
@@ -141,9 +145,15 @@ export function demoState(name: string, lang: Language): DemoState | null {
         ],
       };
     case "talking":
-      return { ...base, talking: true, micMode: "en", heard: { text: l.m2[0], lang: "en" } };
+      return { ...base, talking: true, micMode: "en", heard: { text: l.m2[0], lang: "en" }, draft: l.m2[1] };
     case "speaking":
-      return { ...base, speaking: true, playingId: 4, turns: [...convo, done(3, "them", l.t2, "1:speaker_1"), done(4, "me", l.m2)] };
+      return {
+        ...base,
+        speaking: true,
+        playingId: 4,
+        reading: { id: 4, char: Math.floor(l.m2[1].length * 0.4) },
+        turns: [...convo, done(3, "them", l.t2, "1:speaker_1"), done(4, "me", l.m2)],
+      };
     case "error":
       return {
         ...base,

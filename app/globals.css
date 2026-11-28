@@ -371,6 +371,20 @@ body {
 .source:lang(hi) {
   line-height: 1.65;
 }
+/* Read-along: the word the voice is on is lit up; words still to come are softer. */
+.main.reading .now {
+  color: var(--speak-fill-fg);
+  background: var(--speak-fill);
+  border-radius: 6px;
+  padding: 0 3px;
+  margin: 0 -3px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: background-color 80ms linear, color 80ms linear;
+}
+.main.reading .ahead {
+  color: var(--muted);
+}
 .phase-progress[data-slot="progress"] {
   display: block;
   width: 26px;
@@ -605,6 +619,9 @@ body {
   .phase-dot,
   .phase-progress [data-slot="progress-indicator"] {
     animation: none !important;
+  }
+  .main.reading .now {
+    transition: none;
   }
 }
 

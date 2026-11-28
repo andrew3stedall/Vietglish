@@ -10,7 +10,7 @@ Notes for changing the code.
 │   ├── api/
 │   │   ├── scribe-token/route.ts   single-use speech-to-text token
 │   │   ├── translate/route.ts      Claude translation, streamed
-│   │   ├── tts/route.ts            ElevenLabs voice, streamed mp3
+│   │   ├── tts/route.ts            ElevenLabs voice, streamed PCM with word timings
 │   │   └── voices/route.ts         list your voices
 │   ├── [lang]/page.tsx             one screen per language: /vietglish, /hinglish…
 │   ├── globals.css                 all styles (light + dark)
@@ -24,7 +24,9 @@ Notes for changing the code.
 │   ├── utils.ts                    cn(): class-name helper for shadcn/ui components
 │   ├── languages.ts                every supported language and its prompt lines
 │   ├── prompt.ts                   system prompt + message builder
-│   └── scribe.ts                   mic capture + Scribe WebSocket (browser)
+│   ├── scribe.ts                   mic capture + Scribe WebSocket (browser)
+│   ├── sentences.ts                their speech split into one bubble per sentence (browser)
+│   └── speech-out.ts               plays your voice and tracks the word being spoken (browser)
 ├── components/ui/                  shadcn/ui components, added as needed
 ├── docs/                           this documentation
 ├── components.json                 shadcn/ui settings (paths, style, icons)
@@ -65,8 +67,8 @@ The voice states need a microphone and a live conversation, so the dev server ca
 | `listening` | Hands-free, them mid-sentence with a live draft |
 | `recognising` | A saved person recognised by voice, plus a new voice not yet named |
 | `translating` | Their sentence and your reply both still translating |
-| `talking` | Holding the talk button |
-| `speaking` | Your reply playing aloud |
+| `talking` | Holding the talk button, your reply translating as you speak |
+| `speaking` | Your reply playing aloud, the word being spoken lit up |
 | `error` | A failed translation, and a blocked microphone with **Try microphone again** |
 | `reconnecting` | The speech-to-text connection dropped and is coming back |
 | `people` | The People dialog for a recognised person |
@@ -154,7 +156,8 @@ Some ElevenLabs behavior isn't fully documented. The code makes these assumption
 | ✅ Verified 2026-11-28: in auto mode, `committed_transcript_with_timestamps` carries `language_code` (e.g. `"vi"`). It has no `segment_index` and arrives after its `committed_transcript` and `diarized_transcript`. | `Session.onMessage` | Hands-free falls back to checking for Vietnamese letters. |
 | ✅ Verified 2026-11-28: `diarize=true` on `scribe_v3_live` labels words `speaker_0`, `speaker_1`… in `diarized_transcript`, about 0.1 s after the commit. Partial transcripts carried no speaker ids. A socket fed silence stays open for 30 s+ and keeps its labels; one fed nothing closes after ~15 s. | `Session`, `ScribeListener.set` | Bubbles show plain "Them", or parked sessions reconnect and renumber speakers. |
 | Sending a final chunk with `commit: true` flushes the last sentence when the button is released, even with `commit_strategy=vad`. | `Session.commitAndClose` | The last few words of a held-button turn are lost. The session closes after 2.5 s either way. |
-| `eleven_v4` works on the `/stream` text-to-speech endpoint. This one is documented. | `app/api/tts/route.ts` | — |
+| ✅ Verified 2026-11-28 with 11 s of unbroken synthesised Vietnamese: `scribe_v3_live` partial transcripts are punctuated, cover the whole uncommitted stretch, and mostly arrive twice. The last words often get a premature `.` or `?` that moves as more words come. The stretch was committed as one 5-sentence `committed_transcript` 2 s after the last word. | `lib/sentences.ts` | Sentences don't get their own bubbles until the speaker pauses, or bubbles split in the wrong place. |
+| ✅ Verified 2026-11-28: `/stream/with-timestamps` with `eleven_v4` and `output_format=pcm_24000` streams newline-delimited JSON. The `alignment` characters spell out the input text one for one (Vietnamese tone marks included), and their times count from the start of the whole clip, not per line. Some lines carry audio and no alignment. | `app/api/tts/route.ts`, `lib/speech-out.ts` | Words light up at the wrong time, or not at all. |
 | `eleven_v4_turbo` works on the same endpoint. Not documented. | Only if you set it | You'll get a 502 with ElevenLabs' message. Switch back. |
 
 Other limitations:
