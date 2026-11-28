@@ -153,7 +153,7 @@ export function demoState(name: string, lang: Language): DemoState | null {
         ],
         micMode: null,
         micBlocked: true,
-        error: "Microphone access was blocked. Allow the mic for this page and try again.",
+        error: "Microphone access was blocked. Allow the microphone in your browser's settings for this site, then try again.",
       };
     case "reconnecting":
       return { ...base, micMode: null, reconnecting: true };

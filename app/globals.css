@@ -71,7 +71,7 @@
   --color-destructive: var(--danger);
   --color-destructive-soft: var(--danger-soft);
   --color-border: var(--line);
-  --color-input: var(--line);
+  --color-input: var(--ui-input);
   --color-ring: var(--brand);
   --radius-sm: 8px;
   --radius-md: 10px;
@@ -349,7 +349,7 @@ body {
   overflow-wrap: anywhere;
 }
 .main.draft {
-  color: var(--muted);
+  font-style: italic;
 }
 .phase-progress[data-slot="progress"] {
   display: block;
@@ -587,6 +587,7 @@ body {
 }
 
 @media (min-width: 640px) {
+  .status-row,
   .actions {
     max-width: 520px;
     width: 100%;

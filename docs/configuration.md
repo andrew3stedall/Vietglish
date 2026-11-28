@@ -72,7 +72,7 @@ Saved in `localStorage` for this site only:
 | Key | Value |
 | --- | --- |
 | `vietglish.voice` | Selected ElevenLabs voice ID (shared by every language screen, like the switches) |
-| `<screen>.notes` | The "Who am I talking to?" note, one per language screen (`vietglish.notes`, `hinglish.notes`) |
+| `<screen>.notes` | The "Conversation context" note, one per language screen (`vietglish.notes`, `hinglish.notes`) |
 | `vietglish.handsFree` | `"1"` or `"0"` |
 | `vietglish.readEnglish` | `"1"` or `"0"` |
 | `vietglish.onlyTwo` | `"0"` turns **Only … + English** off; anything else (or unset) leaves it on |

@@ -81,7 +81,7 @@ sequenceDiagram
   U-->>U: "Them" bubble fills in word by word
 ```
 
-If **Read English to me** is on, the finished English is then read aloud with the browser's `speechSynthesis`, through the same playback queue as your voice.
+If **Read English translations aloud** is on, the finished English is then read aloud with the browser's `speechSynthesis`, through the same playback queue as your voice.
 
 ### When you speak (English)
 
@@ -183,7 +183,7 @@ Each `Session` is one WebSocket with one fixed mode. Switching modes calls `fini
 - **Results from a finishing session** still go through `onFinal` with that session's language. This is why releasing the button doesn't lose your last sentence even though a Vietnamese session has already started.
 - **Parking their session:** a `them` or `auto` session isn't finished when you hold the button or the voice plays. It is parked: it gets 100 ms of silence for every mic chunk instead of the mic itself, and resumes when the listener returns to the same mode. Scribe closes a socket after about 15 s with no audio at all, but stays open on silence (tested for 30 s), so speaker labels keep pointing at the same people across your replies. A parked session that drops is forgotten without an error, and the next one starts fresh.
 - **Speaker labels:** their sessions connect with `diarize=true` (only `scribe_v3_live` supports it; `ELEVENLABS_DIARIZE=off` disables it). Each commit is held until its `diarized_transcript` arrives (up to 1.2 s; it usually takes about 0.1 s). The words are then grouped into same-speaker runs, and each run becomes its own `onFinal` with `{ session, speaker }`. One-word blips in the middle of a sentence join their neighbour. In auto mode the order is `committed_transcript` (with `segment_index`), then `diarized_transcript`, then `committed_transcript_with_timestamps` (language tag, no `segment_index`), so the last of these is matched to the most recent commit. `speakers_merged` is passed to the UI, which relabels the merged speaker's bubbles.
-- **Unexpected close:** if the current session drops, the listener reconnects with exponential backoff: 0.5 s, 1 s, 2 s, 4 s, then 8 s at most. The backoff resets once a session has stayed up for 10 s.
+- **Unexpected close:** if the current session drops, the listener reconnects with exponential backoff: 0.5 s, 1 s, 2 s, 4 s, then 8 s at most. The backoff resets once a session has stayed up for 10 s. The screen shows **Reconnecting…** from the drop until the new socket's `onopen` (the listener's `onConnected` callback), rather than the error banner.
 
 ### Tokens
 
@@ -199,7 +199,7 @@ Committed text is dropped if it is empty, contains no letters or digits, or is e
 
 - **System prompt** (`lib/prompt.ts` → `systemPrompt(lang)`). Describes the interpreter role. Output must be only the translation. Speech recognition errors should be inferred from context. Pronouns and politeness should follow the relationship. Numbers should be written the way they're spoken. The language-specific lines come from that language's `prompt` in `lib/languages.ts`.
 - **User message** (`buildUserMessage`), made of three XML-tagged sections:
-  - `<speaker_notes>`: the "Who am I talking to?" note, if any.
+  - `<speaker_notes>`: the "Conversation context" note, if any.
   - `<conversation_so_far>`: the last 8 finished turns, both original and translation.
   - `<utterance>`: the sentence to translate, with the direction stated just before it.
 - **Model call:** Anthropic SDK `client.beta.messages.stream()`, `max_tokens: 2048`, `output_config.effort` from `ANTHROPIC_EFFORT` (default `low`). Server-side refusal fallback is on for models that support it.

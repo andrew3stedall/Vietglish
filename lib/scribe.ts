@@ -45,6 +45,8 @@ type Handlers = {
   onInterim: (text: string, lang: SpokenLang | null) => void;
   onError: (message: string) => void;
   onActive: (mode: Mode | null) => void;
+  /** A speech-to-text socket finished opening: speech is reaching the server again. */
+  onConnected?: () => void;
   /** Scribe decided two speaker ids are the same person. */
   onSpeakersMerged?: (session: number, from: string, to: string) => void;
 };
@@ -297,6 +299,7 @@ class Session {
     this.ws = ws;
     ws.onopen = () => {
       this.open = true;
+      this.h.onConnected?.();
       for (const chunk of this.queue) this.sendNow(chunk, false);
       this.queue = [];
       if (this.finishing) this.commitAndClose();
@@ -610,7 +613,7 @@ export class ScribeListener {
         this.desired = null;
         this.h.onError(
           err.name === "NotAllowedError"
-            ? "Microphone access was blocked. Allow the mic for this page and try again."
+            ? "Microphone access was blocked. Allow the microphone in your browser's settings for this site, then try again."
             : `Couldn't open the microphone: ${err.message}`,
         );
       },

@@ -138,7 +138,7 @@ export function SpeakerDialog({
             </DialogTitle>
             <DialogDescription className="dialog-desc">
               {matched
-                ? `Matched by voice. Fix the name or notes, or if this isn't ${speaker.name}, tap "Not ${speaker.name}?" and name them.`
+                ? "Matched by voice. Changes update this saved person."
                 : wrong
                   ? `Type who it really is. ${speaker?.name} stays saved; this voice won't be matched to them again.`
                   : "Name them so you can tell voices apart. Notes help the translator address them properly."}
@@ -149,6 +149,23 @@ export function SpeakerDialog({
           </DialogClose>
         </div>
         <form onSubmit={submit} className="dialog-form">
+          {matched && (
+            <Button
+              type="button"
+              variant="outline"
+              className="self-start"
+              onClick={() => {
+                // Stay open with an empty form, so the right name can go straight in.
+                setWrong(true);
+                setName("");
+                setNotes("");
+                setErr(null);
+                nameRef.current?.focus();
+              }}
+            >
+              Wrong person?
+            </Button>
+          )}
           <Field className="field">
             <FieldLabel>
               Name <span className="font-normal text-muted-foreground">(required)</span>
@@ -184,8 +201,8 @@ export function SpeakerDialog({
               </Field>
             ) : (
               <p className="dialog-note">
-                You can name them for this conversation. To recognise their voice next time, let them finish a
-                longer sentence, then tap their name again.
+                Saved for this conversation only. To recognise them next time, let them finish a longer sentence,
+                then tap their name again.
               </p>
             ))}
           {err && (
@@ -194,22 +211,6 @@ export function SpeakerDialog({
             </p>
           )}
           <div className="dialog-actions sticky-actions">
-            {matched && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  // Stay open with an empty form, so the right name can go straight in.
-                  setWrong(true);
-                  setName("");
-                  setNotes("");
-                  setErr(null);
-                  nameRef.current?.focus();
-                }}
-              >
-                Not {speaker.name}?
-              </Button>
-            )}
             <span className="spacer" />
             <DialogClose className={buttonVariants({ variant: "outline" })}>Cancel</DialogClose>
             <Button type="submit" disabled={busy || (!name.trim() && !saved)}>

@@ -43,7 +43,7 @@ Source: [`app/api/translate/route.ts`](../app/api/translate/route.ts)
 | `text` | string | yes | The utterance. Surrounding whitespace is trimmed. |
 | `direction` | `"to-en"` \| `"from-en"` | yes | `to-en` for their language into English, `from-en` for your English into theirs. |
 | `context` | array of `{ who: "them" \| "me", source, translation }` | no | Earlier turns, oldest first. Only the last 8 are used. |
-| `notes` | string | no | The "Who am I talking to?" note. |
+| `notes` | string | no | The "Conversation context" note. |
 
 ### Response
 

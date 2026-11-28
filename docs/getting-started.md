@@ -61,10 +61,10 @@ npm run dev
 
 Open http://localhost:3000. Then:
 
-1. Open settings (⚙) and pick your voice in **Voice for your replies**. The list shows your own voices first; ElevenLabs' stock voices are marked "stock".
-2. Optionally fill in **Who am I talking to?** (see [Tips for good translations](user-guide.md#tips-for-good-translations)).
+1. Open settings (⚙) and pick your voice in **Voice for spoken replies**. The list shows your own voices first; ElevenLabs' stock voices are marked "stock".
+2. Optionally fill in **Conversation context** (see [Tips for good translations](user-guide.md#tips-for-good-translations)).
 3. Tap **Start translating**. The browser asks for the microphone the first time; allow it.
-4. The status at the bottom should go from "Connecting…" to "Listening for Vietnamese" (or "Listening · both of you" with Hands-free on).
+4. The status at the bottom should go from "Connecting…" to "Listening for Vietnamese" (or "Listening to both of you" with Hands-free on).
 
 Do a quick check by yourself before using it with someone. Hold the button, say "Hello, have you eaten yet?", and let go. You should see the English, then the Vietnamese translation, and then hear it in your voice.
 

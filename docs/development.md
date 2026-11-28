@@ -67,7 +67,8 @@ The voice states need a microphone and a live conversation, so the dev server ca
 | `translating` | Their sentence and your reply both still translating |
 | `talking` | Holding the talk button |
 | `speaking` | Your reply playing aloud |
-| `error` | A failed translation and the error banner |
+| `error` | A failed translation, and a blocked microphone with **Try microphone again** |
+| `reconnecting` | The speech-to-text connection dropped and is coming back |
 | `people` | The People dialog for a recognised person |
 | `people-new` | The People dialog for a voice heard too briefly to save |
 
@@ -112,7 +113,7 @@ Every language is one entry in `LANGUAGES` in [`lib/languages.ts`](../lib/langua
 }
 ```
 
-Check that the chosen speech-to-text and voice models support the language in ElevenLabs' model docs. The home page `/` stays Vietglish (the first entry); the voice and switches are shared between screens, and each screen keeps its own "Who am I talking to?" note.
+Check that the chosen speech-to-text and voice models support the language in ElevenLabs' model docs. The home page `/` stays Vietglish (the first entry); the voice and switches are shared between screens, and each screen keeps its own "Conversation context" note.
 
 ### Making sentences end sooner or later
 
