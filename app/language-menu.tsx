@@ -59,7 +59,6 @@ export function LanguageMenu({ current, hasConversation }: { current: Language; 
                 <MenuRadioItem key={l.slug} value={l.slug} className="lang-item">
                   <MenuItemIndicator />
                   {l.name}
-                  <small>{l.brand.join("")}</small>
                 </MenuRadioItem>
               ))}
             </MenuRadioGroup>

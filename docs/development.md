@@ -81,6 +81,7 @@ The data is in [`app/demo.ts`](../app/demo.ts). [UX references](research/ux-refe
 - **Stream whenever the user is waiting.** Translations and speech both stream, so the first words show up or play as early as possible.
 - **UI SDK for interactive controls.** Use its components (imported per component, for example `@ui-sdk/react/switch`) and style them through `data-slot` and state attributes like `data-checked` in `globals.css`. Its component docs ship inside the package at `node_modules/@ui-sdk/react/docs/`.
 - **shadcn/ui for styled components.** Its components live as source in `components/ui/`, built on UI SDK parts rather than Radix, and styled with Tailwind. Its token names (`bg-primary`, `text-muted-foreground`…) map to the app's colours in the `@theme inline` block at the top of `globals.css`.
+- **Text follows the device.** Sizes are in `rem`, sized like native body text (16px Android / 17pt iOS): translations `1rem`, originals `0.875rem`, labels `0.8125rem`. The root is the browser default (which Android Chrome scales with the system font size) or, on iOS touch screens, Dynamic Type's `-apple-system-body`. Keep inputs at `1rem` or more so iOS doesn't zoom on focus.
 - **Colors are CSS variables** in `:root` in `globals.css`, defined with `light-dark()` so both themes stay in step.
 
 ## Common changes

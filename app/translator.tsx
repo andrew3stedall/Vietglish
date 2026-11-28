@@ -139,6 +139,12 @@ const READ_EN_KEY = "vietglish.readEnglish";
 const HANDS_FREE_KEY = "vietglish.handsFree";
 const ONLY_TWO_KEY = "vietglish.onlyTwo"; // on unless set to "0"
 
+/** Service errors in words that say what to do; anything else is shown as it came. */
+function friendlyError(msg?: string) {
+  if (msg && /rate.?limit|overloaded|\b(429|529)\b/i.test(msg)) return "Translation is busy. Try again in a moment.";
+  return msg;
+}
+
 function load(key: string) {
   try {
     return localStorage.getItem(key);
@@ -425,9 +431,12 @@ export function Translator({ slug }: { slug: string }) {
 
   const saveSpeaker = async (key: string, edit: SpeakerEdit) => {
     const k = resolveSpeaker(key);
-    if (edit.notThem) notThem(k);
-    const sp = speakersRef.current[k];
-    if (!sp) return;
+    const cur = speakersRef.current[k];
+    if (!cur) return;
+    // "Wrong person?": save as if unlinked, and only unlink once the save has worked.
+    const sp: Speaker = edit.notThem
+      ? { ...cur, name: undefined, notes: undefined, personId: undefined, auto: false, score: undefined }
+      : cur;
     const serverKey = `${pageIdRef.current}:${k}`;
     let personId = sp.personId;
     if (personId) {
@@ -458,6 +467,7 @@ export function Translator({ slug }: { slug: string }) {
       if (!r.ok) throw new Error(d.error ?? `Couldn't save their voice (HTTP ${r.status}).`);
       personId = d.person.id;
     }
+    if (edit.notThem) notThem(k);
     patchSpeaker(k, { name: edit.name || sp.name, notes: edit.notes, personId, auto: false });
     fetchPeople().then(setPeople, () => {});
   };
@@ -804,12 +814,12 @@ export function Translator({ slug }: { slug: string }) {
 
   // ---- push to talk ------------------------------------------------------
   const startTalking = useCallback(() => {
-    if (!on || micBlocked) return;
+    if (!on || micBlocked || reconnecting) return;
     setError(null);
     interruptPlayback();
     resetDraft();
     setTalking(true);
-  }, [on, micBlocked, interruptPlayback, resetDraft]);
+  }, [on, micBlocked, reconnecting, interruptPlayback, resetDraft]);
   // The talk button works held (release to send) or tapped (tap again to send).
   const pressStart = useRef(0);
   const latched = useRef(false);
@@ -890,7 +900,7 @@ export function Translator({ slug }: { slug: string }) {
         : micBlocked
           ? { tone: "off", text: "Microphone off" }
           : reconnecting
-            ? { tone: "off", text: "Reconnecting… wait to speak" }
+            ? { tone: "off", text: "Reconnecting…" }
             : !micMode
               ? { tone: "off", text: "Connecting…" }
               : micMode === "auto"
@@ -972,7 +982,7 @@ export function Translator({ slug }: { slug: string }) {
               >
                 <SwitchThumb />
               </Switch>
-              <FieldDescription>Stops speech-to-text guessing other languages. Turn off if someone switches to a third.</FieldDescription>
+              <FieldDescription>Turn off if someone speaks a third language.</FieldDescription>
             </Field>
             <Field className="field">
               <FieldLabel>Conversation context</FieldLabel>
@@ -1107,7 +1117,7 @@ export function Translator({ slug }: { slug: string }) {
                   {t.status === "error" ? (
                     <div className="turn-error">
                       <strong>Couldn&apos;t translate this.</strong>
-                      <small>{t.error}</small>
+                      <small>{friendlyError(t.error)}</small>
                     </div>
                   ) : t.status === "translating" && t.draft && t.translation.length < t.draft.length ? (
                     <p className="main draft" lang={mainLang}>
@@ -1147,9 +1157,9 @@ export function Translator({ slug }: { slug: string }) {
                         ? "You"
                         : "Them"}
                   </span>
-                  <span className="phase listening">
+                  <span className={cn("phase", talking ? "recording" : "listening")}>
                     <span className="phase-dot" aria-hidden />
-                    {heard.lang !== "en" && draft && !talking ? "Live draft" : "Listening…"}
+                    {talking ? "Recording" : heard.lang !== "en" && draft ? "Live draft" : "Listening…"}
                   </span>
                 </div>
                 {heard.lang !== "en" && draft && !talking ? (
@@ -1203,7 +1213,10 @@ export function Translator({ slug }: { slug: string }) {
         )}
         <div className="status-row">
           {/* Before the first start the Start button says it all; the status stays for screen readers. */}
-          <p className={cn("status", status.tone, !on && !started && "sr-only")} role="status">
+          <p
+            className={cn("status", status.tone, ((!on && !started) || (micBlocked && error)) && "sr-only")}
+            role="status"
+          >
             <span className="dot" aria-hidden />
             <span>
               {status.text}
@@ -1227,7 +1240,7 @@ export function Translator({ slug }: { slug: string }) {
           {!on ? (
             <Button size="lg" className="start flex-1" onClick={() => toggleOn(true)}>
               <Mic aria-hidden />
-              Start translating
+              {started ? "Resume translating" : "Start translating"}
             </Button>
           ) : (
             <>
@@ -1238,6 +1251,15 @@ export function Translator({ slug }: { slug: string }) {
                 <Button size="lg" className="talk" onClick={retryMic}>
                   <RotateCcw aria-hidden />
                   Try microphone again
+                </Button>
+              ) : reconnecting && !talking ? (
+                <Button size="lg" className="talk" aria-disabled="true" data-waiting="">
+                  <Progress value={null} className="phase-progress" aria-hidden>
+                    <ProgressTrack>
+                      <ProgressIndicator />
+                    </ProgressTrack>
+                  </Progress>
+                  Reconnecting…
                 </Button>
               ) : speaking && !talking ? (
                 <Button size="lg" className="talk stop-playback" onClick={interruptPlayback}>

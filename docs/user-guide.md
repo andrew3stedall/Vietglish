@@ -13,7 +13,7 @@ How to use Vietglish in a real conversation. Everything here applies to every la
 │ │ Have you eaten yet?       │  ← English     │
 │ │ Con ăn cơm chưa?          │  ← their words │
 │ └───────────────────────────┘                │
-│          ┌ You ──────────── (🔊 Play again) ┐│
+│          ┌ You ────────────────── (🔊 Play) ┐│
 │          │ Dạ con ăn rồi, cảm ơn cô.        ││
 │          │ Yes I have, thank you.           ││
 │          └──────────────────────────────────┘│
@@ -30,13 +30,13 @@ How to use Vietglish in a real conversation. Everything here applies to every la
 
 | Control | What it does |
 | --- | --- |
-| **Start translating** | The big button when the app is idle. Turns the microphone on. Until then nothing is recorded or sent anywhere. |
+| **Start translating** | The big button when the app is idle (**Resume translating** after a pause). Turns the microphone on. Until then nothing is recorded or sent anywhere. |
 | **Talk button** | Once started, the big button. **Hold** it, speak English and let go to translate and speak, or **tap** it, speak, and tap again. Pressing it also cuts off any voice that is still playing. While your voice is playing it becomes **Stop playback**, and if the microphone was blocked it becomes **Try microphone again**. |
 | **Pause (⏸)** | Turns the microphone off again and stops any voice that is playing. Translations still in progress finish on screen but aren't spoken. |
 | **Hands-free** | Next to the status. When on, nobody has to press anything: the app works out who said each sentence. See [Hands-free](#2-hands-free). Remembered in this browser. |
 | **Language (Vietnamese + English ▾)** | Opens the language menu. Pick another language to switch to its screen (e.g. Hinglish for Hindi, at `/hinglish`). If there's a conversation on screen, the app asks first, because switching starts an empty one. Bookmark a screen's address to open it directly. |
 | <kbd>Space</kbd> | Hold to talk from the keyboard, unless a field, switch or menu has focus. With the talk button focused, <kbd>Enter</kbd> works like a tap. |
-| **Play again / Stop** | On each of your lines: hear it again, or stop it while it plays. |
+| **Play** | On each of your lines: hear it again. While a line plays it says **Playing**, and the big **Stop playback** button stops it. |
 | **Retry translation** | On a line that couldn't be translated: translate it again. |
 | **Speaker tag** | On their lines: name that person, or correct a voice match. See [Several people talking](#several-people-talking). |
 
@@ -46,11 +46,15 @@ How to use Vietglish in a real conversation. Everything here applies to every la
 | --- | --- |
 | **Voice for spoken replies** | Which of your ElevenLabs voices speaks your Vietnamese lines. Your own (cloned, professional and designed) voices are listed first. Remembered in this browser. |
 | **Only Vietnamese + English** | On by default. Speech-to-text only considers the screen's language and English, so it stops guessing other languages. Turn it off if someone switches to a third language. The label follows the screen (**Only Hindi + English** on Hinglish). See [Only two languages](#only-two-languages). Remembered in this browser. |
-| **Read English translations aloud** | Reads their translated lines aloud with your browser's built-in English voice, for when you can't look at the screen. The mic pauses while it reads. Remembered in this browser. |
+| **Read English aloud** | Reads their translated lines aloud with your browser's built-in English voice, for when you can't look at the screen. The mic pauses while it reads. Remembered in this browser. |
 | **Conversation context** | A short note sent with every translation so Claude picks the right pronouns, politeness and tone (Vietnamese anh/chị/cô…, Hindi आप/तुम and -जी). On Hinglish, saying whether you're a man or a woman helps too, since Hindi verbs change with gender. Remembered in this browser, separately for each language. |
 | **Your voice in hands-free** | Whether the app knows your voice yet. It learns from everything you say with the talk button, and hands-free then tells you from them by voice. **Forget** deletes it. See [Recognising your own voice](#recognising-your-own-voice). |
 | **Saved voices** | Everyone whose voice you saved, with **Forget** for each. |
 | **Clear conversation** | Empties the screen, after asking. The last few lines are also what Claude uses as context, so clearing starts its memory fresh too. |
+
+### Text size
+
+Text is sized like the rest of your phone and follows its text-size setting: Android's font size (Chrome uses it unless you changed Chrome's own text scaling) and, on iPhone, **Settings → Display & Brightness → Text Size**. Make it bigger or smaller there.
 
 ### Status
 
@@ -59,10 +63,10 @@ How to use Vietglish in a real conversation. Everything here applies to every la
 | Ready | Not started yet. The mic is off. |
 | Paused | You paused. The mic is off. |
 | Connecting… | Opening a speech-to-text connection. Audio captured during this moment is kept and sent once connected, so you can start talking straight away. |
-| Reconnecting… | The connection dropped; the app reconnects by itself and says Listening again once speech is getting through. |
+| Reconnecting… | The connection dropped; the app reconnects by itself. The talk button waits (greyed, with a progress bar) until speech is getting through again. |
 | Microphone off | The browser refused the microphone. Allow it in the site settings, then press **Try microphone again**. |
 | Listening for Vietnamese | Normal mode. Anything said is treated as them speaking Vietnamese. |
-| Listening to both of you | Hands-free mode. |
+| Listening to both of you | Hands-free mode. Shortened to Listening when the row is too narrow, for example with large text. |
 | Listening to you | You're using the talk button. |
 | Speaking Vietnamese / Reading English aloud | Your voice (or the English read-out) is playing. The mic is paused so it doesn't transcribe the app itself. |
 
@@ -116,7 +120,7 @@ When more than one person is speaking Vietnamese, each of their bubbles gets a c
 
 #### Remembering people
 
-In the same dialog, leave **Recognise them next time** on and press **Save name and voice**. The app needs about 2 seconds of that person's speech first; until then the switch isn't shown and **Save name** names them for this conversation only. Next time they talk, even on another day, their tag shows their name with a sound-wave icon to say it was recognised by voice. Their "how to address them" note goes to the translator too.
+In the same dialog, leave **Recognise them next time** on and press **Save name and voice**. The app needs about 2 seconds of that person's speech first; until then the switch isn't shown, the Name field says so, and **Save for this chat** names them for this conversation only. Next time they talk, even on another day, their tag shows their name with a sound-wave icon to say it was recognised by voice. Their "how to address them" note goes to the translator too.
 
 - **If it guesses wrong**, tap the tag, choose **Wrong person?**, type who it really is and save. It won't suggest that person for that voice again in this session. **Cancel** leaves the match as it was.
 - **Saving again** after more conversation adds to their voiceprint, which makes recognition more reliable.
@@ -128,7 +132,7 @@ The tags only last while the connection stays up. Speaker numbers carry on acros
 
 ### 3. Replaying a line
 
-Tap **Play again** on any of your Vietnamese lines to hear it again, for example if they didn't catch it. Replaying stops anything else that is playing; **Stop** (on the line, or the big button) cuts it short.
+Tap **Play** on any of your Vietnamese lines to hear it again, for example if they didn't catch it. Replaying stops anything else that is playing; the big **Stop playback** button cuts it short.
 
 ## Speakers vs earbuds
 
@@ -139,7 +143,7 @@ Everything the app plays, both your Vietnamese voice and the optional English re
 
 The mic pauses whenever the app is speaking so it never hears and re-translates its own voice. While a line is playing, anything they say is not captured, so let it finish before they reply. Pressing the talk button cuts the playback short.
 
-**Read English translations aloud** also pauses the mic while it reads. Leave it off unless you can't look at the screen. It makes each of their sentences take longer.
+**Read English aloud** also pauses the mic while it reads. Leave it off unless you can't look at the screen. It makes each of their sentences take longer.
 
 The mic uses the browser's echo cancellation and noise suppression.
 

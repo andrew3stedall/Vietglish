@@ -178,9 +178,16 @@ export function SpeakerDialog({
               autoComplete="off"
               required
             />
+            {!saved && !enough && (
+              <FieldDescription>
+                For this chat. To save their voice, let them speak a little longer, then tap their name again.
+              </FieldDescription>
+            )}
           </Field>
           <Field className="field">
-            <FieldLabel>How to address them</FieldLabel>
+            <FieldLabel>
+              How to address them <span className="font-normal text-muted-foreground">(optional)</span>
+            </FieldLabel>
             <Textarea
               value={notes}
               onValueChange={(v) => setNotes(v)}
@@ -188,8 +195,7 @@ export function SpeakerDialog({
               placeholder={examples.notes}
             />
           </Field>
-          {!saved &&
-            (enough ? (
+          {!saved && enough && (
               <Field className="field switch-field">
                 <FieldLabel>Recognise them next time</FieldLabel>
                 <Switch checked={remember} onCheckedChange={setRemember}>
@@ -199,12 +205,7 @@ export function SpeakerDialog({
                   Saves their voiceprint (not a recording) on this computer only. Ask them first.
                 </FieldDescription>
               </Field>
-            ) : (
-              <p className="dialog-note">
-                This name is only for this chat. To remember their voice, let them speak a little longer, then tap
-                their name again.
-              </p>
-            ))}
+          )}
           {err && (
             <p className="dialog-err" role="alert">
               {err}
