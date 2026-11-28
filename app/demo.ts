@@ -21,6 +21,8 @@ export type DemoState = {
   on: boolean;
   talking: boolean;
   speaking: boolean;
+  /** Which of your turns is playing aloud. */
+  playingId: number | null;
   micMode: Mode | null;
   handsFree: boolean;
   heard: { text: string; lang: SpokenLang | null } | null;
@@ -95,6 +97,7 @@ export function demoState(name: string, lang: Language): DemoState | null {
     on: true,
     talking: false,
     speaking: false,
+    playingId: null,
     micMode: "auto",
     handsFree: true,
     heard: null,
@@ -135,7 +138,7 @@ export function demoState(name: string, lang: Language): DemoState | null {
     case "talking":
       return { ...base, talking: true, micMode: "en", heard: { text: l.m2[0], lang: "en" } };
     case "speaking":
-      return { ...base, speaking: true, turns: [...convo, done(3, "them", l.t2, "1:speaker_1"), done(4, "me", l.m2)] };
+      return { ...base, speaking: true, playingId: 4, turns: [...convo, done(3, "them", l.t2, "1:speaker_1"), done(4, "me", l.m2)] };
     case "error":
       return {
         ...base,

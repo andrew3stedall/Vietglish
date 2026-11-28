@@ -1,8 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button } from "@ui-sdk/react/button";
+import { ChevronDown } from "lucide-react";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
+import { Field, FieldLabel } from "@ui-sdk/react/field";
+import { Input } from "@ui-sdk/react/input";
+import { Textarea } from "@ui-sdk/react/textarea";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { ConfirmButton } from "@/components/ui/confirm";
 import {
   Dialog,
   DialogBackdrop,
@@ -61,11 +67,14 @@ export type SpeakerEdit = {
 };
 
 export function SpeakerDialog({
+  speakerKey,
   speaker,
   onSave,
   onNotThem,
   onClose,
 }: {
+  /** Which voice the dialog is for; the form resets only when this changes. */
+  speakerKey: string | null;
   speaker: Speaker | null;
   onSave: (edit: SpeakerEdit) => Promise<void>;
   onNotThem: () => void;
@@ -77,18 +86,22 @@ export function SpeakerDialog({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  // Start from what's known when the dialog opens, but don't overwrite typing when recognition
+  // updates the same speaker while it's open.
   useEffect(() => {
-    if (!speaker) return;
+    if (!speakerKey || !speaker) return;
     setName(speaker.name ?? "");
     setNotes(speaker.notes ?? "");
     setRemember(true);
     setErr(null);
     setBusy(false);
-  }, [speaker]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [speakerKey]);
 
   const saved = !!speaker?.personId;
   const heard = speaker?.seconds ?? 0;
   const enough = heard >= MIN_SECONDS;
+  const label = speaker?.name || `Speaker ${speaker?.n ?? ""}`;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -106,51 +119,59 @@ export function SpeakerDialog({
   };
 
   return (
-    <Dialog open={!!speaker} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={!!speaker} onOpenChange={(open) => !open && onClose()} presentation="auto">
       <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog">
-        <DialogTitle className="dialog-title">
-          {speaker?.auto && speaker.name ? `Recognised: ${speaker.name}` : `Speaker ${speaker?.n ?? ""}`}
-        </DialogTitle>
-        <DialogDescription className="dialog-desc">
-          {speaker?.auto
-            ? `Matched by voice${speaker.score ? ` (${Math.round(speaker.score * 100)}%)` : ""}. Fix the name or notes, or tell the app it got it wrong.`
-            : "Give this person a name. Notes help the translator address them properly."}
-        </DialogDescription>
+      <DialogContent className="dialog" initialFocus="content">
+        <div className="flex flex-col gap-1.5">
+          <DialogTitle className="dialog-title">
+            {speaker?.auto && speaker.name ? `Recognised: ${speaker.name}` : `Who is ${label}?`}
+          </DialogTitle>
+          <DialogDescription className="dialog-desc">
+            {speaker?.auto
+              ? `Matched by voice${speaker.score ? ` (${Math.round(speaker.score * 100)}% sure)` : ""}. Fix the name or notes, or tell the app it got it wrong.`
+              : "Name them so you can tell voices apart. Notes help the translator address them properly."}
+          </DialogDescription>
+        </div>
         <form onSubmit={submit} className="dialog-form">
-          <label className="field">
-            <span>Name</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Cô Lan" autoFocus />
-          </label>
-          <label className="field">
-            <span>How to address them</span>
-            <input
+          <Field className="field">
+            <FieldLabel>Name</FieldLabel>
+            <Input value={name} onValueChange={(v) => setName(v)} placeholder="e.g. Cô Lan" autoComplete="off" />
+          </Field>
+          <Field className="field">
+            <FieldLabel>How to address them</FieldLabel>
+            <Textarea
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
+              onValueChange={(v) => setNotes(v)}
+              rows={2}
               placeholder="e.g. girlfriend's aunt, call her cô, I'm cháu"
             />
-          </label>
+          </Field>
           {!saved && (
-            <div className="field remember">
-              <label data-slot="label">
+            <div className="field">
+              <label data-slot="label" className="remember-row">
                 <Switch checked={remember && enough} disabled={!enough} onCheckedChange={setRemember}>
                   <SwitchThumb />
                 </Switch>
                 Remember their voice
               </label>
-              <small>
+              <small className="text-sm leading-snug text-muted-foreground">
                 {enough
-                  ? "Saved only on this computer, as a voiceprint (not a recording). Ask them first."
-                  : `Heard ${heard.toFixed(1)} s of them so far. Needs ${MIN_SECONDS} s; let them say a bit more, then come back.`}
+                  ? "So they're recognised next time. Saved only on this computer, as a voiceprint (not a recording). Ask them first."
+                  : `Hear ${(MIN_SECONDS - heard).toFixed(1)} more seconds of them to remember this voice. You can still name them now.`}
               </small>
             </div>
           )}
-          {err && <p className="dialog-err">{err}</p>}
+          {err && (
+            <p className="dialog-err" role="alert">
+              {err}
+            </p>
+          )}
           <div className="dialog-actions">
             {speaker?.auto && (
               <Button
                 type="button"
-                className="secondary"
+                variant="ghost"
+                className="text-destructive"
                 onClick={() => {
                   onNotThem();
                   onClose();
@@ -160,7 +181,7 @@ export function SpeakerDialog({
               </Button>
             )}
             <span className="spacer" />
-            <DialogClose className="secondary">Cancel</DialogClose>
+            <DialogClose className={buttonVariants({ variant: "outline" })}>Cancel</DialogClose>
             <Button type="submit" disabled={busy || (!name.trim() && !saved)}>
               {busy ? "Saving…" : "Save"}
             </Button>
@@ -180,30 +201,33 @@ export function SavedPeople({
 }) {
   if (!people.length) return null;
   return (
-    <details className="setting people">
-      <summary className="setting-label">Saved voices ({people.length})</summary>
-      <ul>
-        {people.map((p) => (
-          <li key={p.id}>
-            <span>
-              <strong>{p.name}</strong>
-              {p.notes ? <small> · {p.notes}</small> : null}
-            </span>
-            <button
-              type="button"
-              className="forget"
-              onClick={() => {
-                if (window.confirm(`Forget ${p.name}'s voice? This deletes their voiceprint from this computer.`)) {
-                  onForget(p);
-                }
-              }}
-            >
-              Forget
-            </button>
-          </li>
-        ))}
-      </ul>
-    </details>
+    <Collapsible>
+      <CollapsibleTrigger className="people-toggle">
+        Saved voices ({people.length})
+        <ChevronDown aria-hidden />
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <ul className="people-list">
+          {people.map((p) => (
+            <li key={p.id}>
+              <span>
+                <strong>{p.name}</strong>
+                {p.notes ? <small>{p.notes}</small> : null}
+              </span>
+              <ConfirmButton
+                aria-label={`Forget ${p.name}'s voice`}
+                title={`Forget ${p.name}'s voice?`}
+                description={`This deletes ${p.name}'s voiceprint from this computer. The app won't recognise them until you save their voice again.`}
+                confirm="Forget voice"
+                onConfirm={() => onForget(p)}
+              >
+                Forget
+              </ConfirmButton>
+            </li>
+          ))}
+        </ul>
+      </CollapsiblePanel>
+    </Collapsible>
   );
 }
 
@@ -211,27 +235,25 @@ export function SavedPeople({
 export function MyVoiceStatus({ voice, onForget }: { voice: MyVoice | null; onForget: () => void }) {
   if (!voice) return null;
   return (
-    <div className="setting my-voice">
-      <span className="setting-label">Recognise me</span>
-      {voice.ready ? (
-        <span className="my-voice-row">
-          <span title="Hands-free tells you apart from them by voice, whatever language you speak">✓ Knows your voice</span>
-          <button
-            type="button"
-            className="forget"
-            onClick={() => {
-              if (window.confirm("Forget your voice? It will start learning it again next time you hold the button.")) {
-                onForget();
-              }
-            }}
-          >
-            Forget
-          </button>
-        </span>
-      ) : (
-        <span className="my-voice-row" title="Saved only on this computer, as a voiceprint (not a recording)">
-          Learning: {voice.seconds.toFixed(0)} of {voice.needed} s. Hold the button and talk.
-        </span>
+    <div className="setting-row">
+      <span>
+        <span className="setting-label">Recognise my voice</span>
+        <small>
+          {voice.ready
+            ? "Knows your voice, so hands-free can tell you apart whatever language you speak."
+            : `Learning: ${voice.seconds.toFixed(0)} of ${voice.needed} s. Hold the talk button and speak.`}
+        </small>
+      </span>
+      {voice.ready && (
+        <ConfirmButton
+          aria-label="Forget my voice"
+          title="Forget your voice?"
+          description="Hands-free goes back to telling you apart by language until it learns your voice again from the talk button."
+          confirm="Forget my voice"
+          onConfirm={onForget}
+        >
+          Forget
+        </ConfirmButton>
       )}
     </div>
   );
