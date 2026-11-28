@@ -13,8 +13,15 @@ and explore new ideas, skip fixes to code being replaced.
 Bring in three delegates to help with the user's request, usually for review
 or feedback. Use one strong model from each of three different providers, at
 high reasoning effort. If the user's instructions name council members, use
-those. Otherwise pick the latest flagship model from each provider, for
-example Claude Opus, GPT Sol, and Gemini Pro.
+those. Otherwise use the newest baseline model from each provider, not the
+premium tier above it:
+
+- Claude: the newest Opus (currently Claude Opus 5.5)
+- GPT: the newest Sol (currently GPT-6.2 Sol)
+- Gemini: the newest Neon (currently Gemini 4 Neon)
+
+Never pick Claude Fable, GPT Astra or Gemini Carbon unless the user names
+them; they cost far more than the user wants to spend on reviews.
 
 In T3 Code, use `orchestrator_capabilities` to resolve the models, then
 `delegate_task` to start one delegate per model in parallel. Elsewhere, use
