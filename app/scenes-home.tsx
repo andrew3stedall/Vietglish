@@ -43,7 +43,7 @@ import {
 import { ActBadge } from "./act-badge";
 import { ActSheet, type ActDraft } from "./act-sheet";
 import { AppSettingsSheet, type Voice } from "./app-settings";
-import { MoveDialog, NewSceneDialog, RenameDialog } from "./scene-dialogs";
+import { DeleteSceneDialog, MoveDialog, NewSceneDialog, RenameDialog } from "./scene-dialogs";
 import type { MyVoice, Person } from "./people";
 
 type Filter = "all" | "archived-acts" | string;
@@ -53,6 +53,7 @@ type Dialogs =
   | { kind: "rename"; sceneId: string }
   | { kind: "move"; sceneId: string }
   | { kind: "delete"; sceneId: string }
+  | { kind: "act-delete"; actId: string }
   | { kind: "new-scene" }
   | { kind: "settings" }
   | null;
@@ -103,10 +104,22 @@ export function ScenesHome({
   const lastUsed = [...activeActs].sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0))[0];
   const filterAct = filter !== "all" && filter !== "archived-acts" ? actById.get(filter) : undefined;
 
+  // The chip row fades only at an edge with more chips beyond it.
+  const [fade, setFade] = useState({ start: false, end: false });
+  const measureFade = () => {
+    const el = chipsRef.current;
+    if (!el) return;
+    setFade({ start: el.scrollLeft > 2, end: el.scrollLeft + el.clientWidth < el.scrollWidth - 2 });
+  };
   // The chosen chip is always in view, even when the row scrolls on a phone.
   useEffect(() => {
-    chipsRef.current?.querySelector("[data-pressed]")?.scrollIntoView({ inline: "nearest", block: "nearest" });
-  }, [filter]);
+    chipsRef.current?.querySelector("[data-pressed]")?.scrollIntoView({ inline: "center", block: "nearest" });
+    measureFade();
+  }, [filter, acts.length]);
+  useEffect(() => {
+    window.addEventListener("resize", measureFade);
+    return () => window.removeEventListener("resize", measureFade);
+  }, []);
   // A filter whose chip has gone (the last archived act restored, an act deleted) falls back to All.
   useEffect(() => {
     if (filter === "archived-acts" && archivedActs.length === 0) setFilter("all");
@@ -169,6 +182,14 @@ export function ScenesHome({
     patchScene(s.id, { archivedAt: null });
     toast(`Restored “${sceneTitle(s)}”`);
   };
+  const archiveAct = (a: Act) => {
+    patchAct(a.id, { archivedAt: now });
+    setFilter("all");
+    toast(`Archived ${a.name}`, {
+      description: "Find it under Archived acts.",
+      action: { label: "Undo", onAction: () => patchAct(a.id, { archivedAt: null }) },
+    });
+  };
   const restoreAct = (a: Act) => {
     patchAct(a.id, { archivedAt: null });
     toast(`Restored ${a.name}`, { description: "Its scenes are back in the list." });
@@ -200,14 +221,7 @@ export function ScenesHome({
           editAct
             ? () => {
                 if (editAct.archivedAt) restoreAct(editAct);
-                else {
-                  patchAct(editAct.id, { archivedAt: now });
-                  setFilter("all");
-                  toast(`Archived ${editAct.name}`, {
-                    description: "Find it under Archived acts.",
-                    action: { label: "Undo", onAction: () => patchAct(editAct.id, { archivedAt: null }) },
-                  });
-                }
+                else archiveAct(editAct);
                 close();
               }
             : undefined
@@ -272,42 +286,53 @@ export function ScenesHome({
               });
             }}
           />
-          <AlertDialog
+          <DeleteSceneDialog
             open={dialog?.kind === "delete"}
-            onOpenChange={(o, details) => {
-              if (!o) {
-                if (details.returnValue === "confirm") setScenes((all) => all.filter((s) => s.id !== dialogScene.id));
-                if (details.returnValue === "archive") archiveScene(dialogScene);
-                close();
-              }
-            }}
-          >
-            <AlertDialogBackdrop className="dialog-backdrop" />
-            <AlertDialogContent className="dialog">
-              <div className="flex flex-col gap-1.5">
-                <AlertDialogTitle className="dialog-title">Delete “{sceneTitle(dialogScene)}”?</AlertDialogTitle>
-                <AlertDialogDescription className="dialog-desc">
-                  {dialogScene.lineCount === 0
-                    ? "This empty scene is deleted."
-                    : `${dialogScene.lineCount === 1 ? "Its 1 line is" : `All ${dialogScene.lineCount} lines are`} deleted, and this can't be undone.`}{" "}
-                  Archiving keeps it, out of the way.
-                </AlertDialogDescription>
-              </div>
-              <div className="dialog-actions">
-                <AlertDialogClose className={buttonVariants({ variant: "outline" })}>Cancel</AlertDialogClose>
-                {dialogScene.archivedAt === null && (
-                  <AlertDialogClose value="archive" className={buttonVariants({ variant: "outline" })}>
-                    <Archive aria-hidden />
-                    Archive instead
-                  </AlertDialogClose>
-                )}
-                <AlertDialogClose value="confirm" className={buttonVariants({ variant: "danger" })}>
-                  Delete scene
-                </AlertDialogClose>
-              </div>
-            </AlertDialogContent>
-          </AlertDialog>
+            onOpenChange={(o) => !o && close()}
+            title={sceneTitle(dialogScene)}
+            lineCount={dialogScene.lineCount}
+            canArchive={!isArchived(dialogScene, actById.get(dialogScene.actId))}
+            onDelete={() => setScenes((all) => all.filter((s) => s.id !== dialogScene.id))}
+            onArchive={() => archiveScene(dialogScene)}
+          />
         </>
+      )}
+      {dialog?.kind === "act-delete" && (
+        <AlertDialog
+          open
+          onOpenChange={(o, details) => {
+            if (!o) {
+              const a = actById.get(dialog.actId);
+              if (a && details.returnValue === "confirm") {
+                setActs((all) => all.filter((x) => x.id !== a.id));
+                setScenes((all) => all.filter((x) => x.actId !== a.id));
+              }
+              if (a && details.returnValue === "archive") archiveAct(a);
+              close();
+            }
+          }}
+        >
+          <AlertDialogBackdrop className="dialog-backdrop" />
+          <AlertDialogContent className="dialog confirm-dialog">
+            <div className="flex flex-col gap-1.5">
+              <AlertDialogTitle className="dialog-title">Delete {actById.get(dialog.actId)?.name}?</AlertDialogTitle>
+              <AlertDialogDescription className="dialog-desc">
+                Its {plural(actById.get(dialog.actId)?.sceneCount ?? 0, "scene")} are deleted too, and this can&apos;t be
+                undone. Archiving keeps them, out of the way.
+              </AlertDialogDescription>
+            </div>
+            <div className="dialog-actions confirm-actions">
+              <AlertDialogClose className={buttonVariants({ variant: "outline" })}>Cancel</AlertDialogClose>
+              <AlertDialogClose value="archive" className={buttonVariants({ variant: "outline" })}>
+                <Archive aria-hidden />
+                Archive instead
+              </AlertDialogClose>
+              <AlertDialogClose value="confirm" className={buttonVariants({ variant: "danger" })}>
+                Delete act
+              </AlertDialogClose>
+            </div>
+          </AlertDialogContent>
+        </AlertDialog>
       )}
       <ToastRegion toaster={toast} className="toasts">
         {() => (
@@ -364,6 +389,9 @@ export function ScenesHome({
     );
   }
 
+  const noActive = activeActs.length === 0;
+  const archivedView = filter === "archived-acts";
+
   const row = (s: SceneSummary, groupLabel?: string) => {
     const act = actById.get(s.actId);
     if (!act) return null;
@@ -381,20 +409,20 @@ export function ScenesHome({
         <a href={sceneHref(s.id)} className="scene-link">
           <ActBadge act={act} />
           <span className="scene-text">
-            <span className="scene-title-row">
-              <span className={cn("scene-title", !s.title && "untitled")}>{title}</span>
+            <span className={cn("scene-title", !s.title && "untitled")}>{title}</span>
+            <span className="scene-sub-row">
+              <span className="scene-sub">
+                {!filterAct && !archivedView && (
+                  <>
+                    <span className="scene-act">{act.name}</span>
+                    <span aria-hidden> · </span>
+                  </>
+                )}
+                {preview}
+              </span>
               <time className="scene-time" dateTime={new Date(t).toISOString()} title={fullTime(t)}>
                 {time}
               </time>
-            </span>
-            <span className="scene-sub">
-              {!filterAct && (
-                <>
-                  <span className="scene-act">{act.name}</span>
-                  <span aria-hidden> · </span>
-                </>
-              )}
-              {preview}
             </span>
           </span>
         </a>
@@ -459,8 +487,6 @@ export function ScenesHome({
     );
   };
 
-  const noActive = activeActs.length === 0;
-  const archivedView = filter === "archived-acts";
   const slug = (label: string) => `g-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
   return (
@@ -468,16 +494,24 @@ export function ScenesHome({
       <header className="top home-top">
         <h1 className="home-title">Scenes</h1>
         <div className="flex items-center gap-2">
-          <Button variant="outline" className="h-11" onClick={() => setDialog({ kind: "act-new" })}>
-            <Plus aria-hidden />
-            New act
-          </Button>
+          {!noActive && (
+            <Button variant="outline" className="h-11" onClick={() => setDialog({ kind: "act-new" })}>
+              <Plus aria-hidden />
+              New act
+            </Button>
+          )}
           {settingsButton}
         </div>
       </header>
 
       <nav className="act-filter" aria-label="Filter scenes by act">
-        <div ref={chipsRef} className="act-filter-scroll">
+        <div
+          ref={chipsRef}
+          className="act-filter-scroll"
+          data-fade-start={fade.start ? "" : undefined}
+          data-fade-end={fade.end ? "" : undefined}
+          onScroll={measureFade}
+        >
           <ToggleGroup
             value={[filter]}
             onValueChange={(v) => v[0] && setFilter(v[0] as Filter)}
@@ -512,7 +546,9 @@ export function ScenesHome({
               <div className="act-card-text">
                 <h2>{filterAct.name}</h2>
                 <p className="act-card-meta">
-                  {languageByCode(filterAct.language)?.name} ⇄ English · {plural(filterAct.sceneCount, "scene")}
+                  <span>{languageByCode(filterAct.language)?.name} ⇄ English</span>
+                  <span aria-hidden>·</span>
+                  <span>{plural(filterAct.sceneCount, "scene")}</span>
                 </p>
               </div>
               <Button
@@ -523,8 +559,36 @@ export function ScenesHome({
                 onClick={() => setDialog({ kind: "act-edit", actId: filterAct.id })}
               >
                 <Pencil aria-hidden />
-                Edit
+                <span className="btn-label">Edit</span>
               </Button>
+              <Menu
+                onAction={(v) => {
+                  if (v === "archive") archiveAct(filterAct);
+                  else setDialog({ kind: "act-delete", actId: filterAct.id });
+                }}
+              >
+                <MenuTrigger
+                  className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "-mr-2")}
+                  aria-label={`More for ${filterAct.name}`}
+                >
+                  <MoreHorizontal aria-hidden />
+                </MenuTrigger>
+                <MenuContent align="end" className="row-menu">
+                  <MenuItem value="archive">
+                    <MenuItemIcon>
+                      <Archive />
+                    </MenuItemIcon>
+                    Archive act
+                  </MenuItem>
+                  <MenuSeparator />
+                  <MenuItem value="delete" className="danger-item">
+                    <MenuItemIcon>
+                      <Trash2 />
+                    </MenuItemIcon>
+                    Delete act…
+                  </MenuItem>
+                </MenuContent>
+              </Menu>
             </div>
             {filterAct.notes && <p className="act-card-notes">{filterAct.notes}</p>}
           </section>
@@ -541,12 +605,16 @@ export function ScenesHome({
                     <div className="act-card-text">
                       <h2>{a.name}</h2>
                       <p className="act-card-meta">
-                        {languageByCode(a.language)?.name} · {plural(its.length, "scene")}
+                        <span>{languageByCode(a.language)?.name} ⇄ English</span>
+                        <span aria-hidden>·</span>
+                        <span>{plural(its.length, "scene")}</span>
                       </p>
                     </div>
+                  </div>
+                  <div className="act-card-actions">
                     <Button variant="outline" size="sm" className="h-11" onClick={() => restoreAct(a)}>
                       <ArchiveRestore aria-hidden />
-                      Unarchive
+                      Unarchive {a.name}
                     </Button>
                   </div>
                 </div>
@@ -573,7 +641,7 @@ export function ScenesHome({
               <>
                 <strong>No recent scenes</strong>
                 <p className="m-0">
-                  {plural(archived.length, "older scene")} {archived.length === 1 ? "is" : "are"} in Archived below. Start a
+                  {plural(archived.length, "older scene")} {archived.length === 1 ? "is" : "are"} in Archived scenes below. Start a
                   new scene when you&apos;re ready to talk.
                 </p>
               </>
@@ -596,7 +664,7 @@ export function ScenesHome({
             </section>
           ))}
 
-        {!archivedView && archived.length > 0 && (
+        {!archivedView && !noActive && archived.length > 0 && (
           <Collapsible open={archivedOpen} onOpenChange={setArchivedOpen} className="archived">
             <CollapsibleTrigger className="archived-toggle">
               <Archive aria-hidden />
@@ -605,10 +673,10 @@ export function ScenesHome({
               </span>
               <ChevronDown aria-hidden className="chev" />
             </CollapsibleTrigger>
+            <p className="archived-note">
+              Scenes you archive, and any with no new lines for {AUTO_ARCHIVE_DAYS} days. Nothing here is deleted.
+            </p>
             <CollapsiblePanel>
-              <p className="archived-note">
-                Scenes you archive, and any with no new lines for {AUTO_ARCHIVE_DAYS} days. Nothing here is deleted.
-              </p>
               <ul className="scene-list">{archived.map((s) => row(s))}</ul>
             </CollapsiblePanel>
           </Collapsible>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Archive, ArchiveRestore, Lock, X } from "lucide-react";
+import { Archive, ArchiveRestore, Check, ChevronDown, Lock, X } from "lucide-react";
 import {
   Dialog,
   DialogBackdrop,
@@ -15,7 +15,8 @@ import { Input } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle";
-import { Radio, RadioGroup } from "@ui-sdk/react/radio";
+import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ui/confirm";
@@ -112,7 +113,7 @@ export function ActSheet({
             <FieldLabel>Language</FieldLabel>
             {locked ? (
               <div className="locked-value">
-                <span>{lang.name} ⇄ English</span>
+                <Input value={`${lang.name} ⇄ English`} readOnly />
                 <Lock aria-hidden />
               </div>
             ) : (
@@ -156,40 +157,50 @@ export function ActSheet({
             <FieldDescription>Stops speech-to-text guessing other languages. Turn off if someone switches to a third.</FieldDescription>
           </Field>
 
-          <FieldSet className="field look-field">
-            <FieldLegend className="setting-label">Icon</FieldLegend>
-            <ToggleGroup
-              value={[d.emoji]}
-              onValueChange={(v) => v[0] && set("emoji", v[0] as string)}
-              aria-label="Icon"
-              className="emoji-grid"
-            >
-              {ACT_EMOJI.map(([e, label]) => (
-                <Toggle key={e} value={e} className="emoji-option" aria-label={label}>
-                  <span aria-hidden>{e}</span>
-                </Toggle>
-              ))}
-            </ToggleGroup>
-          </FieldSet>
-
-          <FieldSet className="field look-field">
-            <FieldLegend className="setting-label">Colour</FieldLegend>
-            <RadioGroup
-              value={d.color}
-              onValueChange={(v) => set("color", v as ActColor)}
-              aria-label="Colour"
-              className="color-grid"
-            >
-              {ACT_COLORS.map((c) => (
-                <Radio key={c} value={c} aria-label={COLOR_NAMES[c]} className={cn("color-option", `act-${c}`)} />
-              ))}
-            </RadioGroup>
-          </FieldSet>
+          <Collapsible className="look">
+            <CollapsibleTrigger className="look-toggle">
+              <ActBadge act={d} size="sm" />
+              <span className="flex-1 text-left">Icon and colour</span>
+              <span className="look-current">{COLOR_NAMES[d.color]}</span>
+              <ChevronDown aria-hidden className="chev" />
+            </CollapsibleTrigger>
+            <CollapsiblePanel className="look-panel">
+              <FieldSet className="field look-field">
+                <FieldLegend className="setting-label">Icon</FieldLegend>
+                <ToggleGroup
+                  value={[d.emoji]}
+                  onValueChange={(v) => v[0] && set("emoji", v[0] as string)}
+                  deselectable={false}
+                  className="emoji-grid"
+                >
+                  {ACT_EMOJI.map(([e, label]) => (
+                    <Toggle key={e} value={e} className="emoji-option" aria-label={label}>
+                      <span aria-hidden>{e}</span>
+                    </Toggle>
+                  ))}
+                </ToggleGroup>
+              </FieldSet>
+              <FieldSet className="field look-field">
+                <FieldLegend className="setting-label">Colour</FieldLegend>
+                <RadioGroup value={d.color} onValueChange={(v) => set("color", v as ActColor)} className="color-grid">
+                  {ACT_COLORS.map((c) => (
+                    <Radio key={c} value={c} aria-label={COLOR_NAMES[c]} className={cn("color-option", `act-${c}`)}>
+                      <RadioIndicator className="color-check">
+                        <Check aria-hidden />
+                      </RadioIndicator>
+                    </Radio>
+                  ))}
+                </RadioGroup>
+              </FieldSet>
+            </CollapsiblePanel>
+          </Collapsible>
 
           {editing && (onArchive || onDelete) && (
-            <div className="settings-section">
+            <div className="settings-section manage-act">
+              <span className="setting-label">Manage act</span>
+              <div className="flex flex-wrap gap-2.5">
               {onArchive && (
-                <Button type="button" variant="outline" className="self-start" onClick={onArchive}>
+                <Button type="button" variant="outline" onClick={onArchive}>
                   {act.archivedAt ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
                   {act.archivedAt ? "Unarchive act" : "Archive act"}
                 </Button>
@@ -204,11 +215,12 @@ export function ActSheet({
                   }
                   confirm="Delete act"
                   onConfirm={onDelete}
-                  className="h-11 self-start"
+                  className="h-11"
                 >
                   Delete act
                 </ConfirmButton>
               )}
+              </div>
             </div>
           )}
 

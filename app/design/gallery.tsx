@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { LANGUAGES } from "@/lib/languages";
-import { languageByCode } from "@/lib/history";
+import { languageByCode, sceneTitle } from "@/lib/history";
 import { ScenesHome, type HomeOpen } from "../scenes-home";
 import { Translator } from "../translator";
 import { fixtures } from "./fixtures";
@@ -22,7 +22,7 @@ const settings = {
  * Development only: every screen of the acts-and-scenes design with sample data, so each state
  * can be seen and screenshotted (`/design?screen=home`). Storage isn't wired up yet.
  */
-export function DesignGallery({ screen, act: actParam }: { screen: string; act?: string }) {
+export function DesignGallery({ screen, act: actParam, scene: sceneParam }: { screen: string; act?: string; scene?: string }) {
   // Times are formatted in the browser's time zone, so wait for it.
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => setNow(Date.now()), []);
@@ -33,15 +33,22 @@ export function DesignGallery({ screen, act: actParam }: { screen: string; act?:
   const sceneHref = (id: string) => `/design?screen=scene&demo=speaking&scene=${id}`;
 
   if (screen.startsWith("scene")) {
-    const act = acts.find((a) => a.id === (actParam ?? "a1")) ?? acts[0];
+    // The scene that was tapped, or the newest one in the requested act.
+    const picked =
+      scenes.find((s) => s.id === sceneParam) ??
+      scenes.find((s) => s.actId === (actParam ?? "a1")) ??
+      scenes[0];
+    const act = acts.find((a) => a.id === (screen === "scene-new" ? (actParam ?? "a1") : picked.actId)) ?? acts[0];
     const slug = (languageByCode(act.language) ?? LANGUAGES[0]).slug;
     const fresh = screen === "scene-new";
     return (
       <Translator
         slug={slug}
         scene={{
-          title: fresh ? "New scene" : act.language === "hi" ? "Rajma recipe and chai" : "Dinner at Cô Lan's",
-          titleSource: fresh ? "none" : "auto",
+          title: fresh ? "New scene" : sceneTitle(picked),
+          titleSource: fresh ? "none" : picked.titleSource,
+          lineCount: fresh ? 0 : picked.lineCount,
+          onDelete: () => go("screen=home"),
           act,
           backHref: "/design?screen=home",
           actHref: `/design?screen=act-edit&filter=${act.id}`,

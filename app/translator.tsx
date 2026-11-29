@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Archive,
+  ArchiveRestore,
   ArrowDown,
   AudioLines,
   ChevronLeft,
@@ -73,7 +74,8 @@ import {
 } from "./people";
 import { LanguageMenu } from "./language-menu";
 import { ActBadge } from "./act-badge";
-import { MoveDialog, RenameDialog } from "./scene-dialogs";
+import { DeleteSceneDialog, MoveDialog, RenameDialog } from "./scene-dialogs";
+import { Toast, ToastAction, ToastDescription, ToastRegion, ToastTitle, createToaster } from "@ui-sdk/react/toast";
 import { AppSettingsSheet } from "./app-settings";
 import { clockTime, dayLabel, daysAgo, fullTime, groupSpeeches, type Act } from "@/lib/history";
 
@@ -92,6 +94,11 @@ export type SceneChrome = {
   settingsOpen?: boolean;
   /** Active acts in the same language it could move to. */
   moveTargets?: Act[];
+  /** Line count, for the delete confirmation. */
+  lineCount?: number;
+  onArchive?: () => void;
+  onDelete?: () => void;
+  onMove?: (actId: string) => void;
 };
 
 type Turn = {
@@ -256,6 +263,11 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
   const [settingsOpen, setSettingsOpen] = useState(scene?.settingsOpen ?? false);
   const [moving, setMoving] = useState(false);
   const [appOpen, setAppOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [sceneAct, setSceneAct] = useState(scene?.act);
+  const [archived, setArchived] = useState(false);
+  const [toast] = useState(() => createToaster());
+  useEffect(() => () => toast.dismiss(), [toast]);
   const NOTES_KEY = notesKey(lang.slug);
   const [on, setOn] = useState(false);
   /** Started at least once on this screen: off reads "Paused" rather than "Ready". */
@@ -1139,6 +1151,15 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
 
   const talkLabel = talking ? (tapped ? "Tap to translate" : "Release to translate") : "Talk in English";
   const lastDone = [...turns].reverse().find((t) => t.status === "done");
+  /** Archive this scene: it stays open, and leaves the main list until a new line is added. */
+  const archiveThis = () => {
+    setArchived(true);
+    scene?.onArchive?.();
+    toast("Scene archived", {
+      description: "It's in Archived scenes. Add a line and it comes back.",
+      action: { label: "Undo", onAction: () => setArchived(false) },
+    });
+  };
   const speakerOf = (t: Turn) => (t.speaker ? speakers[resolveSpeaker(t.speaker)] : undefined);
   // Lines in a row from the same person make one speech, under one name and time.
   const speeches = groupSpeeches(
@@ -1171,10 +1192,11 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
                 </ButtonPrimitive>
               </h1>
               <p className="scene-meta">
-                <ActBadge act={scene.act} size="sm" />
-                <span className="scene-meta-act">{scene.act.name}</span>
+                <ActBadge act={sceneAct ?? scene.act} size="sm" />
+                <span className="scene-meta-act">{(sceneAct ?? scene.act).name}</span>
                 <span aria-hidden>·</span>
                 <span className="whitespace-nowrap">{lang.name} ⇄ English</span>
+                {archived && <span className="archived-tag">Archived</span>}
               </p>
             </div>
           </>
@@ -1204,15 +1226,16 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
             {scene ? (
               <>
                 <div className="act-row">
-                  <ActBadge act={scene.act} />
+                  <ActBadge act={sceneAct ?? scene.act} />
                   <span className="act-row-text">
-                    <span className="setting-label">{scene.act.name}</span>
-                    <small>{lang.name} ⇄ English, who you&apos;re talking to</small>
+                    <span className="setting-label">{(sceneAct ?? scene.act).name}</span>
+                    <small>{lang.name} ⇄ English</small>
+                    <small className="act-row-notes">{(sceneAct ?? scene.act).notes || "No notes yet"}</small>
                   </span>
                   <a
                     href={scene.actHref}
                     className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-11 no-underline")}
-                    aria-label={`Edit ${scene.act.name}`}
+                    aria-label={`Edit ${(sceneAct ?? scene.act).name}`}
                   >
                     <Pencil aria-hidden />
                     Edit act
@@ -1241,21 +1264,29 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
                       Move…
                     </Button>
                   )}
-                  <Button variant="outline" onClick={() => setSettingsOpen(false)}>
-                    <Archive aria-hidden />
-                    Archive
-                  </Button>
-                  <ConfirmButton
-                    title={`Delete “${title?.text}”?`}
-                    description="Every line in this scene is deleted, and this can't be undone. Archive it to keep it out of the way."
-                    confirm="Delete scene"
-                    onConfirm={() => setSettingsOpen(false)}
-                    className="h-11"
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      if (archived) setArchived(false);
+                      else archiveThis();
+                    }}
                   >
-                    <Trash2 aria-hidden />
-                    Delete
-                  </ConfirmButton>
+                    {archived ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
+                    {archived ? "Unarchive" : "Archive"}
+                  </Button>
                 </div>
+                <Button
+                  variant="destructive"
+                  className="self-start"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    setDeleting(true);
+                  }}
+                >
+                  <Trash2 aria-hidden />
+                  Delete scene…
+                </Button>
                 <div className="settings-section">
                   <div className="setting-row">
                     <span>
@@ -1388,11 +1419,40 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
             open={moving}
             onOpenChange={setMoving}
             sceneTitle={title?.text ?? ""}
-            from={scene.act}
-            targets={scene.moveTargets ?? []}
+            from={sceneAct}
+            targets={(scene.moveTargets ?? []).filter((a) => a.id !== sceneAct?.id).concat(sceneAct && sceneAct.id !== scene.act.id ? [scene.act] : [])}
             now={Date.now()}
-            onMove={() => {}}
+            onMove={(actId) => {
+              const before = sceneAct;
+              const to = [scene.act, ...(scene.moveTargets ?? [])].find((a) => a.id === actId);
+              setSceneAct(to);
+              scene.onMove?.(actId);
+              toast(`Moved to ${to?.name}`, {
+                description: "New translations use that act's notes.",
+                action: { label: "Undo", onAction: () => setSceneAct(before) },
+              });
+            }}
           />
+          <DeleteSceneDialog
+            open={deleting}
+            onOpenChange={setDeleting}
+            title={title?.text ?? ""}
+            lineCount={scene.lineCount ?? turns.length}
+            canArchive
+            onDelete={() => scene.onDelete?.()}
+            onArchive={archiveThis}
+          />
+          <ToastRegion toaster={toast} className="toasts">
+            {() => (
+              <Toast className="toast">
+                <div className="toast-text">
+                  <ToastTitle className="toast-title" />
+                  <ToastDescription className="toast-desc" />
+                </div>
+                <ToastAction className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-11")} />
+              </Toast>
+            )}
+          </ToastRegion>
           <AppSettingsSheet
             open={appOpen}
             onOpenChange={setAppOpen}
@@ -1437,7 +1497,7 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
                 </span>
                 {on ? (
                   <>
-                    <strong>Listening for {lang.name}</strong>
+                    <strong>{handsFree ? "Listening to both of you" : `Listening for ${lang.name}`}</strong>
                     <p className="m-0">
                       {handsFree
                         ? "Just talk. The app works out who is speaking."
@@ -1629,7 +1689,7 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
             <p className="m-0 flex-1">This browser can&apos;t stream the microphone. Try a current Chrome, Edge, Firefox or Safari.</p>
           </Alert>
         )}
-        {error && (
+        {error && !/^Lost the connection to speech-to-text/i.test(error) && (
           <Alert variant="destructive">
             <AlertCircle aria-hidden />
             <p className="m-0 flex-1" title={error}>
@@ -1671,12 +1731,13 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
           {!on ? (
             <Button size="lg" className="start flex-1" onClick={() => toggleOn(true)}>
               <Mic aria-hidden />
-              Start translating
+              {started ? "Resume translating" : "Start translating"}
             </Button>
           ) : (
             <>
-              <Button variant="outline" size="icon-lg" aria-label="Pause translating" onClick={() => toggleOn(false)}>
-                <Pause aria-hidden />
+              <Button variant="outline" size="lg" className="pause" onClick={() => toggleOn(false)}>
+                <Pause aria-hidden fill="currentColor" />
+                Pause
               </Button>
               {speaking && !talking ? (
                 <Button size="lg" className="talk stop-playback" onClick={interruptPlayback}>
@@ -1727,7 +1788,7 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
                   <Mic aria-hidden />
                   <span className="talk-text">
                     {talkLabel}
-                    {!talking && <small>Tap or hold</small>}
+                    {!talking && <small>{!micMode ? "Waiting for connection…" : "Tap or hold"}</small>}
                   </span>
                 </Button>
               )}

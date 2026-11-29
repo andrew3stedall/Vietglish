@@ -1,7 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Archive, X } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogBackdrop,
+  AlertDialogClose,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from "@ui-sdk/react/alert-dialog";
 import {
   Dialog,
   DialogBackdrop,
@@ -48,6 +56,7 @@ export function RenameDialog({
   onSave: (title: string) => void;
 }) {
   const [value, setValue] = useState(title);
+  const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (open) setValue(source === "none" ? "" : title);
   }, [open, title, source]);
@@ -55,7 +64,8 @@ export function RenameDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange} presentation="auto">
       <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog">
+      {/* The name is the task, so it gets focus (UI SDK still skips the keyboard on touch). */}
+      <DialogContent className="dialog" initialFocus={() => inputRef.current}>
         <Head title="Rename scene" />
         <form
           className="dialog-form"
@@ -71,9 +81,9 @@ export function RenameDialog({
               value={value}
               onValueChange={setValue}
               placeholder={source === "none" ? title : undefined}
+              ref={inputRef}
               maxLength={60}
               autoComplete="off"
-              autoFocus
               onFocus={(e) => e.currentTarget.select()}
             />
             <FieldDescription>
@@ -206,5 +216,63 @@ export function NewSceneDialog({
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Delete a scene, with archiving offered as the safer choice. Shared by the list and the scene's settings. */
+export function DeleteSceneDialog({
+  open,
+  onOpenChange,
+  title,
+  lineCount,
+  canArchive,
+  onDelete,
+  onArchive,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  lineCount: number;
+  /** Already archived scenes don't offer it again. */
+  canArchive: boolean;
+  onDelete: () => void;
+  onArchive: () => void;
+}) {
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(o, details) => {
+        if (!o) {
+          if (details.returnValue === "confirm") onDelete();
+          if (details.returnValue === "archive") onArchive();
+        }
+        onOpenChange(o);
+      }}
+    >
+      <AlertDialogBackdrop className="dialog-backdrop" />
+      <AlertDialogContent className="dialog confirm-dialog">
+        <div className="flex flex-col gap-1.5">
+          <AlertDialogTitle className="dialog-title">Delete “{title}”?</AlertDialogTitle>
+          <AlertDialogDescription className="dialog-desc">
+            {lineCount === 0
+              ? "This empty scene is deleted."
+              : `${lineCount === 1 ? "Its 1 line is" : `All ${lineCount} lines are`} deleted, and this can't be undone.`}
+            {canArchive ? " Archiving keeps it, out of the way." : ""}
+          </AlertDialogDescription>
+        </div>
+        <div className="dialog-actions confirm-actions">
+          <AlertDialogClose className={buttonVariants({ variant: "outline" })}>Cancel</AlertDialogClose>
+          {canArchive && (
+            <AlertDialogClose value="archive" className={buttonVariants({ variant: "outline" })}>
+              <Archive aria-hidden />
+              Archive instead
+            </AlertDialogClose>
+          )}
+          <AlertDialogClose value="confirm" className={buttonVariants({ variant: "danger" })}>
+            Delete scene
+          </AlertDialogClose>
+        </div>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
