@@ -326,6 +326,8 @@ export function Translator({ language, scene, data }: { language: string; scene:
   const lineIds = useRef(new Map<number, string>());
   const savedSig = useRef(new Map<number, string>());
   const loadedKeys = useRef(new Set<string>());
+  // Lines just loaded from a saved scene, until they're in `turns` (the save effect waits for them).
+  const loadingRef = useRef<Turn[] | null>(null);
   const [store] = useState<SceneStore | null>(() =>
     data
       ? createSceneStore({
@@ -680,6 +682,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
     setSpeakers(sp);
     nextId.current = Math.max(nextId.current, ...lines.map((l) => l.seq + 1));
     for (const t of loaded) savedSig.current.set(t.id, JSON.stringify(lineOf(t)));
+    loadingRef.current = loaded;
     turnsRef.current = loaded;
     setTurns(loaded);
   };
@@ -689,6 +692,11 @@ export function Translator({ language, scene, data }: { language: string; scene:
   // drafts and lines still waiting for the voice check aren't saved; a line taken off screen is deleted.
   useEffect(() => {
     if (!store || demoRef.current) return;
+    // The loaded lines aren't in `turns` yet: comparing now would delete them all as "removed".
+    if (loadingRef.current) {
+      if (turns !== loadingRef.current) return;
+      loadingRef.current = null;
+    }
     const live = new Set<number>();
     for (const t of turns) {
       live.add(t.id);
