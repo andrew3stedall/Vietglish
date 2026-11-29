@@ -5,6 +5,7 @@ import {
   Archive,
   ArchiveRestore,
   ChevronDown,
+  Download,
   Drama,
   FolderInput,
   MoreHorizontal,
@@ -88,6 +89,8 @@ export type HomePersist = {
   forgetPerson: (p: Person) => void;
   /** Notes to start a new act with, for its language (what the old screens had in this browser). */
   prefillNotes?: (language: string) => string;
+  /** Download link for a scene as Markdown; without it there's no Export item. */
+  exportHref?: (sceneId: string) => string;
 };
 
 const ARCHIVED_OPEN_KEY = "vietglish.archivedOpen";
@@ -540,6 +543,7 @@ export function ScenesHome({
             if (v === "archive") archiveScene(s);
             else if (v === "unarchive") restoreScene(s);
             else if (v === "unarchive-act") restoreAct(act);
+            else if (v === "export" && persist?.exportHref) window.location.assign(persist.exportHref(s.id));
             else setDialog({ kind: v as "rename" | "move" | "delete", sceneId: s.id });
           }}
         >
@@ -581,6 +585,14 @@ export function ScenesHome({
                   <Archive />
                 </MenuItemIcon>
                 Archive
+              </MenuItem>
+            )}
+            {persist?.exportHref && (
+              <MenuItem value="export">
+                <MenuItemIcon>
+                  <Download />
+                </MenuItemIcon>
+                Export as text
               </MenuItem>
             )}
             <MenuSeparator />

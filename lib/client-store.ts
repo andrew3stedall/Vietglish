@@ -28,6 +28,12 @@ export function newId(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
+/** Download link for one scene as Markdown, with times in this device's time zone. */
+export function exportHref(sceneId: string): string {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return `/api/scenes/${sceneId}/export?tz=${encodeURIComponent(tz)}`;
+}
+
 export function saveSettings(patch: Partial<AppSettings>): Promise<unknown> {
   return api("/api/settings", "PATCH", patch);
 }

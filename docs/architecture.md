@@ -297,6 +297,7 @@ Conversations are saved as **acts** (who you talk to, in which language), **scen
 | Acts (name, language, emoji, colour, "Who am I talking to?", Only … + English) | Same SQLite file | Until you delete the act |
 | App settings (voice, Read English, hands-free) | Same SQLite file (`app_settings`). Values from the old screens' `localStorage` are copied in once. | Until you delete the file |
 | Live drafts and lines still being translated | Browser memory only | Never saved |
+| Exported scenes | **Export as text** downloads one scene as Markdown to your device | Wherever you keep the file |
 | Backups | **Download backup** saves a copy to your device. A snapshot goes to `backups/` beside the database before a schema migration. | Until you delete them |
 | Speaker audio clips (their side, while diarizing) | Browser → local server only, for voice recognition | Not stored. Only an averaged voiceprint is kept in server memory for up to 3 hours. |
 | Voiceprints of people you chose to remember | `data/voiceprints.json` on the server's disk (mode 600) | Until you Forget them or delete the file |
