@@ -9,6 +9,7 @@ import { Textarea } from "@ui-sdk/react/textarea";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ui/confirm";
+import { useFormSheet } from "./form-sheet";
 import {
   Dialog,
   DialogBackdrop,
@@ -88,6 +89,7 @@ export function SpeakerDialog({
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const sheet = useFormSheet(onClose);
 
   // Start from what's known when the dialog opens, but don't overwrite typing when recognition
   // updates the same speaker while it's open.
@@ -122,9 +124,9 @@ export function SpeakerDialog({
   };
 
   return (
-    <Dialog open={!!speaker} onOpenChange={(open) => !open && onClose()} presentation="auto">
+    <Dialog open={!!speaker} onOpenChange={(open) => !open && onClose()} presentation="auto" {...sheet.dialog}>
       <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog" initialFocus="content">
+      <DialogContent className="dialog" initialFocus="content" {...sheet.content}>
         <div className="dialog-head">
           <div className="flex flex-col gap-1.5">
             <DialogTitle className="dialog-title">

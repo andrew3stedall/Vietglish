@@ -23,6 +23,7 @@ import { LANGUAGES } from "@/lib/languages";
 import { ACT_COLORS, ACT_EMOJI, languageByCode, type Act, type ActColor } from "@/lib/history";
 import { cn } from "@/lib/utils";
 import { ActBadge } from "./act-badge";
+import { useFormSheet } from "./form-sheet";
 
 export type ActDraft = Pick<Act, "name" | "language" | "emoji" | "color" | "notes" | "onlyTwo">;
 
@@ -69,11 +70,12 @@ export function ActSheet({
   const locked = !!act && act.sceneCount > 0;
   const set = <K extends keyof ActDraft>(k: K, v: ActDraft[K]) => setD((prev) => ({ ...prev, [k]: v }));
   const editing = !!act;
+  const sheet = useFormSheet(() => onOpenChange(false));
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} presentation="auto">
+    <Dialog open={open} onOpenChange={onOpenChange} presentation="auto" {...sheet.dialog}>
       <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog act-sheet" initialFocus="content">
+      <DialogContent className="dialog act-sheet" initialFocus="content" {...sheet.content}>
         <div className="dialog-head">
           <div className="flex items-center gap-3">
             <ActBadge act={d} size="lg" />
