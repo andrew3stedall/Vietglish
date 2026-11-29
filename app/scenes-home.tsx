@@ -546,7 +546,7 @@ export function ScenesHome({
               <div className="act-card-text">
                 <h2>{filterAct.name}</h2>
                 <p className="act-card-meta">
-                  <span>{languageByCode(filterAct.language)?.name} ⇄ English</span>
+                  <span>{languageByCode(filterAct.language)?.name}</span>
                   <span aria-hidden>·</span>
                   <span>{plural(filterAct.sceneCount, "scene")}</span>
                 </p>
@@ -605,7 +605,7 @@ export function ScenesHome({
                     <div className="act-card-text">
                       <h2>{a.name}</h2>
                       <p className="act-card-meta">
-                        <span>{languageByCode(a.language)?.name} ⇄ English</span>
+                        <span>{languageByCode(a.language)?.name}</span>
                         <span aria-hidden>·</span>
                         <span>{plural(its.length, "scene")}</span>
                       </p>

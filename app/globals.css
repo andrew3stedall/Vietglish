@@ -1399,10 +1399,10 @@ body {
 }
 .pause { flex: none; padding: 0 20px; }
 /* Confirm dialogs: on a phone the three choices stack, Cancel nearest the thumb. */
-.confirm-dialog { max-width: 30rem; }
+:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]).confirm-dialog { width: min(32rem, calc(100vw - 32px)); max-width: none; }
 @media (max-width: 480px) {
   .confirm-actions { flex-direction: column-reverse; align-items: stretch; }
-  .dialog .confirm-actions > * { flex: none; }
+  .dialog .confirm-actions > :not(.spacer) { flex: none; }
   /* Act card buttons drop their words on a phone (the name keeps its line); aria-labels still name them. */
   .act-card-top .btn-label { display: none; }
 }
