@@ -171,6 +171,7 @@ Some ElevenLabs behavior isn't fully documented. The code makes these assumption
 Other limitations:
 
 - **One device.** The app expects both people to be in the same room as one computer or phone.
+- **No sync between servers.** Every device shares one history by opening the same server (Tailscale). Syncing two servers isn't built; see the status note under "Revised plan of attack" in [the research](research/workspaces-chat-history-sqlite.md). Use **Download backup** or a scene's **Export as text** to take data elsewhere.
 - **Saved history needs Node 22.16+** (`node:sqlite` with `backup()`). Dev servers for other branches or worktrees share your real history unless you set `DATABASE_PATH`.
 - **Your side is one line per talk-button stretch**, while theirs is one line per sentence. Splitting yours too would delay when your voice starts; undecided.
 - **Voice recognition thresholds** were tuned on synthesised voices only. Expect to adjust `VOICEPRINT_THRESHOLD` after trying it with real people.

@@ -145,6 +145,8 @@ Replaces the plan in the TL;DR.
 5. **Auto-title** with the "after a few lines" rule above.
 6. **Later.** Search (FTS5, section F8), Markdown/text export (F7), sync (F6).
 
+**Status (2026-11-29).** Steps 1–5 and search and export from step 6 are built and merged (PRs #13–#17). Sync is not built, by choice. The phone and the laptop already share one history, because both open the one server through Tailscale. Sync only matters if a second server is wanted (two computers each running the app, or a copy in the cloud). Both paths in F6 need a decision from the user first. libSQL embedded replicas mean a Turso account and swapping `node:sqlite` for the async `@libsql/client`. SQLite changesets mean a second server to exchange them with and rules for conflicts. The data model is ready for either: UUIDs, UTC times, `updated_at` and soft archive. The download backup and the Markdown export cover getting data off the machine meanwhile.
+
 ### Council decision (2026-11-29, 3 rounds)
 
 The user asked a council of Claude Opus 5.5, GPT-6.2 Sol and Gemini 4 Neon (high effort) to settle the three open questions over three rounds. Round 1 was independent answers, round 2 reviewed the chair's synthesis, and round 3 was a final vote. Where members split, the majority decided. Every blocking issue raised in round 3 is folded in below.
