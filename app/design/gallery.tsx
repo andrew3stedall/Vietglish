@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LANGUAGES } from "@/lib/languages";
-import { languageByCode, sceneTitle } from "@/lib/history";
+import { sceneTitle } from "@/lib/history";
 import { ScenesHome, type HomeOpen } from "../scenes-home";
 import { Translator } from "../translator";
 import { fixtures } from "./fixtures";
@@ -20,7 +19,7 @@ const settings = {
 
 /**
  * Development only: every screen of the acts-and-scenes design with sample data, so each state
- * can be seen and screenshotted (`/design?screen=home`). Storage isn't wired up yet.
+ * can be seen and screenshotted (`/design?screen=home`). Nothing here is saved.
  */
 export function DesignGallery({ screen, act: actParam, scene: sceneParam }: { screen: string; act?: string; scene?: string }) {
   // Times are formatted in the browser's time zone, so wait for it.
@@ -39,11 +38,10 @@ export function DesignGallery({ screen, act: actParam, scene: sceneParam }: { sc
       scenes.find((s) => s.actId === (actParam ?? "a1")) ??
       scenes[0];
     const act = acts.find((a) => a.id === (screen === "scene-new" ? (actParam ?? "a1") : picked.actId)) ?? acts[0];
-    const slug = (languageByCode(act.language) ?? LANGUAGES[0]).slug;
     const fresh = screen === "scene-new";
     return (
       <Translator
-        slug={slug}
+        language={act.language}
         scene={{
           title: fresh ? "New scene" : sceneTitle(picked),
           titleSource: fresh ? "none" : picked.titleSource,

@@ -1,16 +1,16 @@
-// Every language the app can interpret to and from English. Each one gets its own screen at
-// /<slug> with the same interface; adding a language means adding an entry here.
+// Every language the app can interpret to and from English: the catalogue an act picks its
+// language from. Adding a language means adding an entry here.
 //
 // Shared by the browser and the server, so keep it free of server-only imports.
 
 export type Language = {
-  /** URL path and storage prefix, e.g. "hinglish" -> /hinglish. */
+  /** Old screen name and localStorage prefix, e.g. "hinglish" ("hinglish.notes" prefills a new act's notes). */
   slug: string;
   /** Screen name, split where the accent colour starts: ["Viet", "glish"]. */
   brand: [string, string];
   /** The language's English name. */
   name: string;
-  /** ISO 639-1 code, sent to ElevenLabs speech-to-text and text-to-speech. */
+  /** ISO 639-1 code: stored on acts and scenes, sent to /api/translate and /api/tts and to ElevenLabs. */
   code: string;
   /** Matches letters that this language uses and English doesn't. Tells the two apart when speech-to-text gives no language tag. */
   letters: RegExp;
@@ -62,6 +62,6 @@ export const LANGUAGES: Language[] = [
 
 export const DEFAULT_LANGUAGE = LANGUAGES[0];
 
-export function getLanguage(slug: string | null | undefined): Language | undefined {
-  return LANGUAGES.find((l) => l.slug === slug);
+export function languageByCode(code: string | null | undefined): Language | undefined {
+  return LANGUAGES.find((l) => l.code === code);
 }

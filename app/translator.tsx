@@ -34,8 +34,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
-import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
-import { Textarea } from "@ui-sdk/react/textarea";
 import {
   ScrollArea,
   ScrollAreaContent,
@@ -46,23 +44,13 @@ import {
 } from "@ui-sdk/react/scroll-area";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
-import { ConfirmButton } from "@/components/ui/confirm";
 import { cn } from "@/lib/utils";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@ui-sdk/react/select";
 import { ScribeListener, micSupported, type FinalMeta, type Mode, type SpokenLang } from "@/lib/scribe";
 import { playSpeech, unlockAudio } from "@/lib/speech-out";
 import { SentenceTracker, norm, splitSentences } from "@/lib/sentences";
 import type { ContextLine, Direction } from "@/lib/prompt";
-import { DEFAULT_LANGUAGE, getLanguage } from "@/lib/languages";
+import { DEFAULT_LANGUAGE, languageByCode } from "@/lib/languages";
 import {
-  MyVoiceStatus,
-  SavedPeople,
   SpeakerDialog,
   fetchMyVoice,
   fetchPeople,
@@ -72,13 +60,24 @@ import {
   type Speaker,
   type SpeakerEdit,
 } from "./people";
-import { LanguageMenu } from "./language-menu";
 import { ActBadge } from "./act-badge";
 import { DeleteSceneDialog, MoveDialog, RenameDialog } from "./scene-dialogs";
 import { Toast, ToastAction, ToastDescription, ToastRegion, ToastTitle, createToaster } from "@ui-sdk/react/toast";
 import { AppSettingsSheet } from "./app-settings";
 import { ActSheet } from "./act-sheet";
-import { clockTime, dayLabel, daysAgo, fullTime, groupSpeeches, type Act } from "@/lib/history";
+import {
+  clockTime,
+  dayLabel,
+  daysAgo,
+  fullTime,
+  groupSpeeches,
+  sceneTitle,
+  type Act,
+  type LineInput,
+  type SavedLine,
+  type StoredSettings,
+} from "@/lib/history";
+import { createSceneStore, newId, saveSettings, withLegacySettings, type SceneStore } from "@/lib/client-store";
 
 /** When the translator is a saved scene: its title and act fill the header (see lib/history.ts). */
 export type SceneChrome = {
@@ -104,6 +103,15 @@ export type SceneChrome = {
   onArchive?: () => void;
   onDelete?: () => void;
   onMove?: (actId: string) => void;
+};
+
+/** A real scene (not a design preview): what to load, and where its lines and settings are saved. */
+export type SceneData = {
+  id: string;
+  /** Already saved. A new scene is created on the server with its first line. */
+  exists: boolean;
+  lines: SavedLine[];
+  settings: StoredSettings;
 };
 
 type Turn = {
@@ -232,28 +240,6 @@ async function streamTranslation(
 
 type Voice = { id: string; name: string; category: string };
 
-// Voice and switches are shared by every language screen; the notes are per screen ("hinglish.notes").
-const notesKey = (slug: string) => `${slug}.notes`;
-const VOICE_KEY = "vietglish.voice";
-const READ_EN_KEY = "vietglish.readEnglish";
-const HANDS_FREE_KEY = "vietglish.handsFree";
-const ONLY_TWO_KEY = "vietglish.onlyTwo"; // on unless set to "0"
-
-function load(key: string) {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-function save(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    /* private mode etc. */
-  }
-}
-
 /** Error text for people: no vendor names or socket codes (the full message stays in a tooltip). */
 function plainError(msg: string): string {
   if (/rate limit|429|overloaded|too many/i.test(msg)) return "Too many requests right now. Try again in a moment.";
@@ -261,21 +247,26 @@ function plainError(msg: string): string {
   return msg;
 }
 
-export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome }) {
-  const lang = getLanguage(slug) ?? DEFAULT_LANGUAGE;
-  const [title, setTitle] = useState(scene ? { text: scene.title, source: scene.titleSource } : null);
-  const [renaming, setRenaming] = useState(scene?.renaming ?? false);
-  const [settingsOpen, setSettingsOpen] = useState(scene?.settingsOpen ?? false);
+/**
+ * The translator, as one scene of an act. `language` is the act's language code. With `data` it's a
+ * real scene: saved lines are loaded, and finished lines and changes are saved as they happen.
+ * Without it (the /design previews) nothing is saved.
+ */
+export function Translator({ language, scene, data }: { language: string; scene: SceneChrome; data?: SceneData }) {
+  const lang = languageByCode(language) ?? DEFAULT_LANGUAGE;
+  const [title, setTitle] = useState({ text: scene.title, source: scene.titleSource });
+  const [renaming, setRenaming] = useState(scene.renaming ?? false);
+  const [settingsOpen, setSettingsOpen] = useState(scene.settingsOpen ?? false);
   const [moving, setMoving] = useState(false);
   const [appOpen, setAppOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [sceneAct, setSceneAct] = useState(scene?.act);
-  const [archived, setArchived] = useState(scene?.archived ?? false);
-  const [actArchived, setActArchived] = useState(scene?.actArchived ?? false);
+  const [sceneAct, setSceneAct] = useState(scene.act);
+  const [archived, setArchived] = useState(scene.archived ?? false);
+  const [actArchived, setActArchived] = useState(scene.actArchived ?? false);
   const [editingAct, setEditingAct] = useState(false);
   const [toast] = useState(() => createToaster());
   useEffect(() => () => toast.dismiss(), [toast]);
-  const NOTES_KEY = notesKey(lang.slug);
+  const act = sceneAct;
   const [on, setOn] = useState(false);
   /** Started at least once on this screen: off reads "Paused" rather than "Ready". */
   const [started, setStarted] = useState(false);
@@ -295,10 +286,8 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
   const [turns, setTurns] = useState<Turn[]>([]);
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voiceId, setVoiceId] = useState<string | null>(null);
-  const [readEnglish, setReadEnglish] = useState(false);
-  const [onlyTwo, setOnlyTwo] = useState(true);
-  const [handsFree, setHandsFree] = useState(false);
-  const [notes, setNotes] = useState("");
+  const [readEnglish, setReadEnglish] = useState(data?.settings.readEnglish ?? false);
+  const [handsFree, setHandsFree] = useState(data?.settings.handsFree ?? false);
   const [error, setError] = useState<string | null>(null);
   const [supported, setSupported] = useState(true);
 
@@ -333,10 +322,30 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
   const focusAfter = useRef<"talk" | "start" | null>(null);
   // Development only: `?demo=<state>` shows canned data instead of a live session (see demo.ts).
   const demoRef = useRef(false);
+  // Saving: each turn's line id, what was last sent for it, and speaker keys that came from saved lines.
+  const lineIds = useRef(new Map<number, string>());
+  const savedSig = useRef(new Map<number, string>());
+  const loadedKeys = useRef(new Set<string>());
+  const [store] = useState<SceneStore | null>(() =>
+    data
+      ? createSceneStore({
+          sceneId: data.id,
+          exists: data.exists,
+          actId: scene.act.id,
+          onSaved: (s, byLine) => {
+            setArchived(s.archivedAt !== null);
+            // A new line brings the scene and its act back from Archived.
+            if (byLine) setActArchived(false);
+          },
+          onError: (msg) => setError(msg),
+        })
+      : null,
+  );
 
   turnsRef.current = turns;
   voiceIdRef.current = voiceId;
-  notesRef.current = notes;
+  // The act's notes, as they are now: editing the act mid-scene changes the next translation.
+  notesRef.current = act.notes;
   readEnglishRef.current = readEnglish;
   talkingRef.current = talking;
   micModeRef.current = micMode;
@@ -346,10 +355,13 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
   // ---- setup -------------------------------------------------------------
   useEffect(() => {
     setSupported(micSupported());
-    setNotes(load(NOTES_KEY) ?? "");
-    setReadEnglish(load(READ_EN_KEY) === "1");
-    setHandsFree(load(HANDS_FREE_KEY) === "1");
-    setOnlyTwo(load(ONLY_TWO_KEY) !== "0");
+    // Settings the old screens kept in this browser, if the server has none yet.
+    const prefs = data ? withLegacySettings(data.settings) : null;
+    if (prefs) {
+      setReadEnglish(prefs.readEnglish);
+      setHandsFree(prefs.handsFree);
+    }
+    if (data?.lines.length) loadLines(data.lines);
     const stopAudio = () => {
       playGeneration.current++;
       stopCurrent.current?.();
@@ -397,15 +409,14 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
       })
       .then(({ voices, defaultVoiceId }) => {
         setVoices(voices);
-        const saved = load(VOICE_KEY);
         const pick =
-          [saved, defaultVoiceId].find((id) => id && voices.some((v) => v.id === id)) ??
+          [prefs?.voiceId, defaultVoiceId].find((id) => id && voices.some((v) => v.id === id)) ??
           voices[0]?.id ??
           null;
         setVoiceId(pick);
       })
       .catch((err: Error) => setError(err.message));
-    // Switching language unmounts this screen; don't keep talking over the next one.
+    // Leaving the scene unmounts this screen; don't keep talking over the next one.
     return stopAudio;
   }, []);
 
@@ -618,6 +629,92 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
     return label && notes ? `${label}: ${notes}` : label;
   };
 
+  // ---- saving ----------------------------------------------------------------
+  /** A turn's line id: made the first time it's saved, or the saved line's when reopened. */
+  const lineIdOf = (id: number) => {
+    let lid = lineIds.current.get(id);
+    if (!lid) lineIds.current.set(id, (lid = newId()));
+    return lid;
+  };
+
+  /** What gets saved for a turn. Speaker keys only mean something within one page load, so they're prefixed with it. */
+  const lineOf = (t: Turn): LineInput => {
+    const k = t.who === "them" && t.speaker ? resolveSpeaker(t.speaker) : null;
+    return {
+      seq: t.id,
+      who: t.who,
+      speakerKey: k ? (loadedKeys.current.has(k) ? k : `${pageIdRef.current}:${k}`) : null,
+      speakerName: k ? (speakerLabel(k) ?? null) : null,
+      personId: k ? (speakersRef.current[k]?.personId ?? null) : null,
+      sourceText: t.source,
+      translation: t.status === "error" ? null : t.translation,
+      status: t.status === "error" ? "error" : "done",
+      heardAt: t.at ?? 0,
+    };
+  };
+
+  /** Reopening a scene: its lines become turns again, so they show and feed the translation context. */
+  const loadLines = (lines: SavedLine[]) => {
+    const sp: Record<string, Speaker> = {};
+    const loaded: Turn[] = lines.map((l) => {
+      const key = l.who === "them" && l.speakerKey ? l.speakerKey : undefined;
+      if (key && !sp[key]) {
+        const named = l.speakerName && !/^Speaker \d+$/.test(l.speakerName) ? l.speakerName : undefined;
+        sp[key] = { n: Object.keys(sp).length + 1, name: named, personId: l.personId ?? undefined };
+        loadedKeys.current.add(key);
+      }
+      lineIds.current.set(l.seq, l.id);
+      workRef.current.set(l.seq, { rev: 0, who: l.who, committed: true, spoken: true, out: l.translation });
+      return {
+        id: l.seq,
+        who: l.who,
+        source: l.sourceText,
+        translation: l.translation ?? "",
+        status: l.status,
+        error: l.status === "error" ? "It wasn't translated when this was said." : undefined,
+        speaker: key,
+        at: l.heardAt,
+      };
+    });
+    speakersRef.current = sp;
+    setSpeakers(sp);
+    nextId.current = Math.max(nextId.current, ...lines.map((l) => l.seq + 1));
+    for (const t of loaded) savedSig.current.set(t.id, JSON.stringify(lineOf(t)));
+    turnsRef.current = loaded;
+    setTurns(loaded);
+  };
+
+  // Save each line once it's finished (theirs when its sentence is locked or committed, yours when
+  // the talk button is let go), and again whenever its words, translation or speaker change. Live
+  // drafts and lines still waiting for the voice check aren't saved; a line taken off screen is deleted.
+  useEffect(() => {
+    if (!store || demoRef.current) return;
+    const live = new Set<number>();
+    for (const t of turns) {
+      live.add(t.id);
+      if (t.pending || t.status === "translating" || !t.at) continue;
+      const line = lineOf(t);
+      const sig = JSON.stringify(line);
+      if (savedSig.current.get(t.id) === sig) continue;
+      savedSig.current.set(t.id, sig);
+      store.saveLine(lineIdOf(t.id), line).catch(() => {
+        // Try again the next time anything changes.
+        if (savedSig.current.get(t.id) === sig) savedSig.current.delete(t.id);
+      });
+    }
+    for (const id of [...savedSig.current.keys()]) {
+      if (live.has(id)) continue;
+      savedSig.current.delete(id);
+      store.deleteLine(lineIdOf(id)).catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turns, speakers, store]);
+
+  /** Save an app-wide preference (voice, Read English, hands-free). */
+  const persistSetting = (patch: Parameters<typeof saveSettings>[0]) => {
+    if (data) saveSettings(patch).catch((err: Error) => setError(`Couldn't save the setting: ${err.message}`));
+  };
+
   // ---- live drafts ---------------------------------------------------------
   // While anyone is still talking (them, or you holding the button), keep translating the partial
   // transcript so it can be read as it's said, and corrected as the transcript firms up. One request
@@ -634,7 +731,7 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
     const ctrl = new AbortController();
     const job: DraftJob = { dir, src: text, out: "", settled: false, failed: false, ctrl, sink: null, promise: null! };
     job.promise = streamTranslation(
-      { lang: lang.slug, text, direction: dir, context: contextFor(), notes: notesRef.current, partial: true },
+      { lang: lang.code, text, direction: dir, context: contextFor(), notes: notesRef.current, partial: true },
       (soFar) => {
         job.out = soFar;
         job.sink?.(soFar);
@@ -695,7 +792,7 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
       .finally(() => {
         if (draftRef.current === d) pumpDraft();
       });
-  }, [lang.slug]);
+  }, [lang.code]);
 
   const requestDraft = useCallback(
     (text: string, dir: Direction) => {
@@ -758,14 +855,14 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
           setError("Pick one of your ElevenLabs voices first.");
           return;
         }
-        const playback = playSpeech({ lang: lang.slug, voiceId: voice, text }, (char) => {
+        const playback = playSpeech({ lang: lang.code, voiceId: voice, text }, (char) => {
           if (turnId) setReading({ id: turnId, char });
         });
         stopCurrent.current = playback.stop;
         await playback.done.catch((err: Error) => setError(err.message));
       }, turnId);
     },
-    [enqueuePlay, lang.slug],
+    [enqueuePlay, lang.code],
   );
 
   /** Read their translated words aloud in the browser's English voice, following along word by word. */
@@ -837,7 +934,7 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
       if (w.rev === rev) updateTurn(id, { translation: soFar });
     };
     const fresh = () =>
-      streamTranslation({ lang: lang.slug, text, direction, context: contextFor(id), notes: notesRef.current }, onText);
+      streamTranslation({ lang: lang.code, text, direction, context: contextFor(id), notes: notesRef.current }, onText);
     // If the draft fails, translate the sentence afresh.
     (job ? adoptDraft(job, onText).catch(fresh) : fresh())
       .then((out) => {
@@ -1043,9 +1140,10 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
     return () => l.release();
   }, []);
 
+  // "Only <language> + English" is the act's.
   useEffect(() => {
-    listenerRef.current?.setOnlyTwo(onlyTwo);
-  }, [onlyTwo]);
+    listenerRef.current?.setOnlyTwo(act.onlyTwo);
+  }, [act.onlyTwo]);
 
   // Decide what the mic should be listening for.
   useEffect(() => {
@@ -1160,14 +1258,40 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
 
   const talkLabel = talking ? (tapped ? "Tap to translate" : "Release to translate") : "Talk in English";
   const lastDone = [...turns].reverse().find((t) => t.status === "done");
-  /** Archive this scene: it stays open, and leaves the main list until a new line is added. */
+  // Until it has a title, a scene is called after its first line (in English).
+  const first = turns.find((t) => t.status === "done" && !t.pending);
+  const firstEnglish = first ? (first.who === "them" ? first.translation : first.source) : null;
+  const shownTitle = title.source === "none" && firstEnglish ? sceneTitle({ title: null, firstLine: firstEnglish }) : title.text;
+
+  /** Archive or bring back this scene. It stays open either way; archived, it leaves the main list until a new line is added. */
+  const setSceneArchived = (next: boolean) => {
+    setArchived(next);
+    if (next) scene.onArchive?.();
+    store?.patchScene({ archived: next }).catch(() => {});
+  };
   const archiveThis = () => {
-    setArchived(true);
-    scene?.onArchive?.();
+    setSceneArchived(true);
     toast("Scene archived", {
       description: "It's in Archived scenes. Add a line and it comes back.",
-      action: { label: "Undo", onAction: () => setArchived(false) },
+      action: { label: "Undo", onAction: () => setSceneArchived(false) },
     });
+  };
+  const unarchiveAct = () => {
+    setActArchived(false);
+    store?.patchAct(act.id, { archived: false }).catch(() => {});
+    toast(`Unarchived ${act.name}`, { description: "Its scenes are back in the list." });
+  };
+  const moveTo = (to: Act) => {
+    setSceneAct(to);
+    scene.onMove?.(to.id);
+    store?.patchScene({ actId: to.id }).catch(() => {});
+  };
+  const deleteThis = () => {
+    if (!store) return scene.onDelete?.();
+    store.deleteScene().then(
+      () => window.location.assign(scene.backHref),
+      () => {},
+    );
   };
   const speakerOf = (t: Turn) => (t.speaker ? speakers[resolveSpeaker(t.speaker)] : undefined);
   // Lines in a row from the same person make one speech, under one name and time.
@@ -1179,338 +1303,229 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
 
   return (
     <main className="app">
-      <header className={cn("top", scene && "scene-top")}>
-        {scene && title ? (
-          <>
-            <a
-              href={scene.backHref}
-              className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "back no-underline")}
-              aria-label="All scenes"
+      <header className="top scene-top">
+        <a
+          href={scene.backHref}
+          className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "back no-underline")}
+          aria-label="All scenes"
+        >
+          <ChevronLeft aria-hidden />
+        </a>
+        <div className="scene-heading">
+          <h1 className="m-0 min-w-0">
+            <ButtonPrimitive
+              className={cn("scene-name", title.source === "none" && "untitled")}
+              aria-label={`${shownTitle}. Rename scene`}
+              onClick={() => setRenaming(true)}
             >
-              <ChevronLeft aria-hidden />
-            </a>
-            <div className="scene-heading">
-              <h1 className="m-0 min-w-0">
-                <ButtonPrimitive
-                  className={cn("scene-name", title.source === "none" && "untitled")}
-                  aria-label={`${title.text}. Rename scene`}
-                  onClick={() => setRenaming(true)}
-                >
-                  <span>{title.text}</span>
-                  <Pencil aria-hidden />
-                </ButtonPrimitive>
-              </h1>
-              <p className="scene-meta">
-                <ActBadge act={sceneAct ?? scene.act} size="sm" />
-                <span className="scene-meta-act">{(sceneAct ?? scene.act).name}</span>
-                <span aria-hidden>·</span>
-                <span className="whitespace-nowrap">{lang.name} ⇄ English</span>
-                {(archived || actArchived) && <span className="archived-tag">Archived</span>}
-              </p>
-            </div>
-          </>
-        ) : (
-          <LanguageMenu current={lang} hasConversation={turns.length > 0} />
-        )}
+              <span>{shownTitle}</span>
+              <Pencil aria-hidden />
+            </ButtonPrimitive>
+          </h1>
+          <p className="scene-meta">
+            <ActBadge act={act} size="sm" />
+            <span className="scene-meta-act">{act.name}</span>
+            <span aria-hidden>·</span>
+            <span className="whitespace-nowrap">{lang.name} ⇄ English</span>
+            {(archived || actArchived) && <span className="archived-tag">Archived</span>}
+          </p>
+        </div>
         <Dialog presentation="auto" open={settingsOpen} onOpenChange={setSettingsOpen}>
-          <DialogTrigger
-            className={buttonVariants({ variant: "outline", size: "icon" })}
-            aria-label={scene ? "Scene settings" : "Conversation settings"}
-          >
+          <DialogTrigger className={buttonVariants({ variant: "outline", size: "icon" })} aria-label="Scene settings">
             <Settings2 aria-hidden />
           </DialogTrigger>
           <DialogBackdrop className="dialog-backdrop" />
           <DialogContent className="dialog" initialFocus="content">
             <div className="dialog-head">
               <div className="flex flex-col gap-1.5">
-                <DialogTitle className="dialog-title">{scene ? "Scene settings" : "Conversation settings"}</DialogTitle>
-                <DialogDescription className="dialog-desc">
-                  {scene ? "This scene, and the act it belongs to." : "How your replies sound and who you're talking to."}
-                </DialogDescription>
+                <DialogTitle className="dialog-title">Scene settings</DialogTitle>
+                <DialogDescription className="dialog-desc">This scene, and the act it belongs to.</DialogDescription>
               </div>
               <DialogClose className={buttonVariants({ variant: "ghost", size: "icon" })} aria-label="Close settings">
                 <X aria-hidden />
               </DialogClose>
             </div>
-            {scene ? (
-              <>
-                <div className="act-row">
-                  <div className="act-row-top">
-                  <ActBadge act={sceneAct ?? scene.act} />
-                  <span className="act-row-text">
-                    <span className="setting-label">{(sceneAct ?? scene.act).name}</span>
-                    <small>{lang.name} ⇄ English</small>
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-11"
-                    aria-label={`Edit ${(sceneAct ?? scene.act).name}`}
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      setEditingAct(true);
-                    }}
-                  >
-                    <Pencil aria-hidden />
-                    Edit act
-                  </Button>
-                  </div>
-                  <p className="act-row-notes">{(sceneAct ?? scene.act).notes || "No notes yet."}</p>
-                </div>
-                <div className="scene-actions">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-11"
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      setRenaming(true);
-                    }}
-                  >
-                    <Pencil aria-hidden />
-                    Rename
-                  </Button>
-                  {(scene.moveTargets?.length ?? 0) > 0 && !archived && !actArchived && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-11"
-                      onClick={() => {
-                        setSettingsOpen(false);
-                        setMoving(true);
-                      }}
-                    >
-                      <FolderInput aria-hidden />
-                      Move…
-                    </Button>
-                  )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-11"
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      if (actArchived) {
-                        setActArchived(false);
-                        toast(`Unarchived ${(sceneAct ?? scene.act).name}`, { description: "Its scenes are back in the list." });
-                      } else if (archived) setArchived(false);
-                      else archiveThis();
-                    }}
-                  >
-                    {archived || actArchived ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
-                    {actArchived ? "Unarchive act" : archived ? "Unarchive" : "Archive"}
-                  </Button>
-                </div>
-                <div className="settings-section">
-                  <Button
-                    variant="destructive"
-                    className="self-start"
-                    onClick={() => {
-                      setSettingsOpen(false);
-                      setDeleting(true);
-                    }}
-                  >
-                    <Trash2 aria-hidden />
-                    Delete scene…
-                  </Button>
-                </div>
-                <div className="settings-section">
-                  <div className="setting-row">
-                    <span>
-                      <span className="setting-label">App settings</span>
-                      <small>Your voice, read-aloud and saved voices, for every act.</small>
-                    </span>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-11"
-                      onClick={() => {
-                        setSettingsOpen(false);
-                        setAppOpen(true);
-                      }}
-                    >
-                      <Settings aria-hidden />
-                      Open
-                    </Button>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <>
-            <Field className="field">
-              <FieldLabel>Voice for your replies</FieldLabel>
-              <Select
-                items={voices.map((v) => ({ value: v.id, label: v.name }))}
-                value={voiceId}
-                onValueChange={(value) => {
-                  const id = (value as string | null) ?? null;
-                  setVoiceId(id);
-                  if (id) save(VOICE_KEY, id);
-                }}
-                placeholder={voices.length ? "Pick a voice" : "Loading voices…"}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {voices.map((v) => (
-                    <SelectItem key={v.id} value={v.id}>
-                      {v.name}
-                      {v.category === "premade" ? <small> · stock</small> : null}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FieldDescription>Your replies are spoken in {lang.name} in this voice.</FieldDescription>
-            </Field>
-            <Field className="field switch-field">
-              <FieldLabel>Read English to me</FieldLabel>
-              <Switch
-                checked={readEnglish}
-                onCheckedChange={(next) => {
-                  setReadEnglish(next);
-                  save(READ_EN_KEY, next ? "1" : "0");
-                }}
-              >
-                <SwitchThumb />
-              </Switch>
-              <FieldDescription>Also speak their words aloud once translated.</FieldDescription>
-            </Field>
-            <Field className="field switch-field">
-              <FieldLabel>Only {lang.name} + English</FieldLabel>
-              <Switch
-                checked={onlyTwo}
-                onCheckedChange={(next) => {
-                  setOnlyTwo(next);
-                  save(ONLY_TWO_KEY, next ? "1" : "0");
-                }}
-              >
-                <SwitchThumb />
-              </Switch>
-              <FieldDescription>Stops speech-to-text guessing other languages. Turn off if someone switches to a third.</FieldDescription>
-            </Field>
-            <Field className="field">
-              <FieldLabel>Who am I talking to?</FieldLabel>
-              <Textarea
-                value={notes}
-                rows={2}
-                placeholder={lang.notesPlaceholder}
-                onValueChange={(value) => {
-                  setNotes(value);
-                  save(NOTES_KEY, value);
-                }}
-              />
-              <FieldDescription>Helps the translator choose the right pronouns and politeness.</FieldDescription>
-            </Field>
-            {(myVoice || people.length > 0) && (
-              <div className="settings-section">
-                <MyVoiceStatus voice={myVoice} onForget={forgetMyVoice} />
-                <SavedPeople people={people} onForget={forgetPerson} />
-              </div>
-            )}
-            {turns.length > 0 && (
-              <div className="settings-section">
-                <ConfirmButton
-                  title="Clear this conversation?"
-                  description="Every message on screen is removed. Saved voices stay."
-                  confirm="Clear conversation"
-                  onConfirm={() => {
-                    workRef.current.clear();
-                    sentencesRef.current.clear();
-                    setTurns([]);
+            <div className="act-row">
+              <div className="act-row-top">
+                <ActBadge act={act} />
+                <span className="act-row-text">
+                  <span className="setting-label">{act.name}</span>
+                  <small>{lang.name} ⇄ English</small>
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-11"
+                  aria-label={`Edit ${act.name}`}
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    setEditingAct(true);
                   }}
-                  className="h-11 self-start"
                 >
-                  Clear conversation
-                </ConfirmButton>
+                  <Pencil aria-hidden />
+                  Edit act
+                </Button>
               </div>
-            )}
-              </>
-            )}
+              <p className="act-row-notes">{act.notes || "No notes yet."}</p>
+            </div>
+            <div className="scene-actions">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-11"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  setRenaming(true);
+                }}
+              >
+                <Pencil aria-hidden />
+                Rename
+              </Button>
+              {(scene.moveTargets?.length ?? 0) > 0 && !archived && !actArchived && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-11"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    setMoving(true);
+                  }}
+                >
+                  <FolderInput aria-hidden />
+                  Move…
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-11"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  if (actArchived) unarchiveAct();
+                  else if (archived) setSceneArchived(false);
+                  else archiveThis();
+                }}
+              >
+                {archived || actArchived ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
+                {actArchived ? "Unarchive act" : archived ? "Unarchive" : "Archive"}
+              </Button>
+            </div>
+            <div className="settings-section">
+              <Button
+                variant="destructive"
+                className="self-start"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  setDeleting(true);
+                }}
+              >
+                <Trash2 aria-hidden />
+                Delete scene…
+              </Button>
+            </div>
+            <div className="settings-section">
+              <div className="setting-row">
+                <span>
+                  <span className="setting-label">App settings</span>
+                  <small>Your voice, read-aloud and saved voices, for every act.</small>
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-11"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    setAppOpen(true);
+                  }}
+                >
+                  <Settings aria-hidden />
+                  Open
+                </Button>
+              </div>
+            </div>
           </DialogContent>
         </Dialog>
       </header>
 
-      {scene && title && (
-        <RenameDialog
-          open={renaming}
-          onOpenChange={setRenaming}
-          title={title.text}
-          source={title.source}
-          onSave={(t) => setTitle(t ? { text: t, source: "user" } : { text: scene.title, source: "none" })}
-        />
-      )}
-      {scene && (
-        <>
-          <MoveDialog
-            open={moving}
-            onOpenChange={setMoving}
-            sceneTitle={title?.text ?? ""}
-            from={sceneAct}
-            targets={(scene.moveTargets ?? []).filter((a) => a.id !== sceneAct?.id).concat(sceneAct && sceneAct.id !== scene.act.id ? [scene.act] : [])}
-            now={Date.now()}
-            onMove={(actId) => {
-              const before = sceneAct;
-              const to = [scene.act, ...(scene.moveTargets ?? [])].find((a) => a.id === actId);
-              setSceneAct(to);
-              scene.onMove?.(actId);
-              toast(`Moved to ${to?.name}`, {
-                description: "New translations use that act's notes.",
-                action: { label: "Undo", onAction: () => setSceneAct(before) },
-              });
-            }}
-          />
-          <ActSheet
-            open={editingAct}
-            onOpenChange={setEditingAct}
-            act={sceneAct ?? scene.act}
-            onSave={(d) => {
-              setSceneAct({ ...(sceneAct ?? scene.act), ...d });
-              toast("Act saved", { description: "New translations in this scene use it straight away." });
-            }}
-          />
-          <DeleteSceneDialog
-            open={deleting}
-            onOpenChange={setDeleting}
-            title={title?.text ?? ""}
-            lineCount={scene.lineCount ?? turns.length}
-            canArchive={!archived && !actArchived}
-            onDelete={() => scene.onDelete?.()}
-            onArchive={archiveThis}
-          />
-          <ToastRegion toaster={toast} className="toasts">
-            {() => (
-              <Toast className="toast">
-                <div className="toast-text">
-                  <ToastTitle className="toast-title" />
-                  <ToastDescription className="toast-desc" />
-                </div>
-                <ToastAction className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-11")} />
-              </Toast>
-            )}
-          </ToastRegion>
-          <AppSettingsSheet
-            open={appOpen}
-            onOpenChange={setAppOpen}
-            voices={voices}
-            voiceId={voiceId}
-            onVoice={(id) => {
-              setVoiceId(id);
-              save(VOICE_KEY, id);
-            }}
-            readEnglish={readEnglish}
-            onReadEnglish={(next) => {
-              setReadEnglish(next);
-              save(READ_EN_KEY, next ? "1" : "0");
-            }}
-            myVoice={myVoice}
-            people={people}
-            onForgetMe={forgetMyVoice}
-            onForgetPerson={forgetPerson}
-            backupHref="/api/backup"
-          />
-        </>
-      )}
+      <RenameDialog
+        open={renaming}
+        onOpenChange={setRenaming}
+        title={shownTitle}
+        source={title.source}
+        onSave={(t) => {
+          setTitle(t ? { text: t, source: "user" } : { text: scene.title, source: "none" });
+          store?.patchScene({ title: t || null }).catch(() => {});
+        }}
+      />
+      <MoveDialog
+        open={moving}
+        onOpenChange={setMoving}
+        sceneTitle={shownTitle}
+        from={act}
+        targets={(scene.moveTargets ?? []).filter((a) => a.id !== act.id).concat(act.id !== scene.act.id ? [scene.act] : [])}
+        now={Date.now()}
+        onMove={(actId) => {
+          const before = act;
+          const to = [scene.act, ...(scene.moveTargets ?? [])].find((a) => a.id === actId);
+          if (!to) return;
+          moveTo(to);
+          toast(`Moved to ${to.name}`, {
+            description: "New translations use that act's notes.",
+            action: { label: "Undo", onAction: () => moveTo(before) },
+          });
+        }}
+      />
+      <ActSheet
+        open={editingAct}
+        onOpenChange={setEditingAct}
+        // A scene is under way, so the language stays as it is even before its first line is saved.
+        act={{ ...act, sceneCount: Math.max(act.sceneCount, 1) }}
+        onSave={(d) => {
+          setSceneAct({ ...act, ...d });
+          store?.patchAct(act.id, { name: d.name, emoji: d.emoji, color: d.color, notes: d.notes, onlyTwo: d.onlyTwo }).catch(() => {});
+          toast("Act saved", { description: "New translations in this scene use it straight away." });
+        }}
+      />
+      <DeleteSceneDialog
+        open={deleting}
+        onOpenChange={setDeleting}
+        title={shownTitle}
+        lineCount={Math.max(scene.lineCount ?? 0, turns.length)}
+        canArchive={!archived && !actArchived}
+        onDelete={deleteThis}
+        onArchive={archiveThis}
+      />
+      <ToastRegion toaster={toast} className="toasts">
+        {() => (
+          <Toast className="toast">
+            <div className="toast-text">
+              <ToastTitle className="toast-title" />
+              <ToastDescription className="toast-desc" />
+            </div>
+            <ToastAction className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-11")} />
+          </Toast>
+        )}
+      </ToastRegion>
+      <AppSettingsSheet
+        open={appOpen}
+        onOpenChange={setAppOpen}
+        voices={voices}
+        voiceId={voiceId}
+        onVoice={(id) => {
+          setVoiceId(id);
+          persistSetting({ voiceId: id });
+        }}
+        readEnglish={readEnglish}
+        onReadEnglish={(next) => {
+          setReadEnglish(next);
+          persistSetting({ readEnglish: next });
+        }}
+        myVoice={myVoice}
+        people={people}
+        onForgetMe={forgetMyVoice}
+        onForgetPerson={forgetPerson}
+        backupHref="/api/backup"
+      />
 
       <SpeakerDialog
         speakerKey={editing ? resolveSpeaker(editing) : null}
@@ -1759,7 +1774,7 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
               checked={handsFree}
               onCheckedChange={(next) => {
                 setHandsFree(next);
-                save(HANDS_FREE_KEY, next ? "1" : "0");
+                persistSetting({ handsFree: next });
               }}
             >
               <SwitchThumb />

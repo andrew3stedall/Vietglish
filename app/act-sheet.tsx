@@ -41,14 +41,24 @@ export function ActSheet({
   onOpenChange,
   act,
   onSave,
+  prefillNotes,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The act to edit; leave out to create one. */
   act?: Act;
   onSave: (draft: ActDraft) => void;
+  /** Notes to start a new act with, by language (e.g. what the old screens kept in this browser). */
+  prefillNotes?: (language: string) => string;
 }) {
-  const blank: ActDraft = { name: "", language: LANGUAGES[0].code, emoji: ACT_EMOJI[0][0], color: "terracotta", notes: "", onlyTwo: true };
+  const blank: ActDraft = {
+    name: "",
+    language: LANGUAGES[0].code,
+    emoji: ACT_EMOJI[0][0],
+    color: "terracotta",
+    notes: prefillNotes?.(LANGUAGES[0].code) ?? "",
+    onlyTwo: true,
+  };
   const [d, setD] = useState<ActDraft>(act ?? blank);
   useEffect(() => {
     if (open) setD(act ?? blank);
@@ -118,7 +128,16 @@ export function ActSheet({
               <Select
                 items={LANGUAGES.map((l) => ({ value: l.code, label: `${l.name} ⇄ English` }))}
                 value={d.language}
-                onValueChange={(v) => v && set("language", v as string)}
+                onValueChange={(v) => {
+                  if (!v) return;
+                  const code = v as string;
+                  setD((prev) => ({
+                    ...prev,
+                    language: code,
+                    // Swap in the new language's prefilled notes unless the notes were typed here.
+                    notes: !act && prefillNotes && (!prev.notes || prev.notes === prefillNotes(prev.language)) ? prefillNotes(code) : prev.notes,
+                  }));
+                }}
               >
                 <SelectTrigger>
                   <SelectValue />

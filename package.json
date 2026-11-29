@@ -2,12 +2,16 @@
   "name": "vietglish",
   "version": "0.1.0",
   "private": true,
-  "description": "Live Vietnamese <-> English conversation translator with your ElevenLabs voice",
+  "engines": {
+    "node": ">=22.16"
+  },
+  "description": "Live interpreter between English and another language, saved as acts and scenes, in your ElevenLabs voice",
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -H 127.0.0.1",
     "build": "next build",
-    "start": "next start",
-    "typecheck": "tsc --noEmit"
+    "start": "next start -H 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "check:db": "node --no-warnings scripts/db-check.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

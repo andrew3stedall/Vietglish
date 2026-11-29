@@ -14,6 +14,8 @@ const nextConfig: NextConfig = {
   // Native addon for on-device voice recognition (lib/voiceprints.ts); load it from node_modules as is.
   serverExternalPackages: ["sherpa-onnx-node"],
   allowedDevOrigins: ["**.ts.net", "10.**", "192.168.**", "172.**", "*.local", ...extra],
+  // The old one-screen-per-language addresses. Each language is now an act the user makes on /.
+  redirects: async () => [{ source: "/:lang(vietglish|hinglish)", destination: "/", permanent: false }],
 };
 
 export default nextConfig;
