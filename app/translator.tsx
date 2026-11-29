@@ -925,6 +925,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
     const seq = Number(m[1]);
     // After the list has drawn (and stuck to the end once), bring the line into view.
     const t = setTimeout(() => {
+      userScrollAt.current = performance.now(); // a jump the user asked for: don't follow the bottom back
       document.getElementById(`line-${seq}`)?.scrollIntoView({ block: "center" });
       setFoundLine(seq);
     }, 150);
