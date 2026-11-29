@@ -217,6 +217,9 @@ body {
   outline-offset: -3px;
 }
 .transcript [data-slot="scroll-area-content"] {
+  position: relative;
+  /* Bubbles sliding up must not stretch the scroll height, or the transcript stops following the bottom. */
+  overflow-y: clip;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -285,7 +288,21 @@ body {
 }
 .turn.live {
   border-style: dashed;
-  border-width: 2px;
+}
+
+.turn-note {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.turn-note summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.turn-note p {
+  margin: 4px 0 0;
 }
 .turn-head {
   display: flex;

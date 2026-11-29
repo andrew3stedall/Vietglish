@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { languageByCode } from "@/lib/languages";
-import { buildUserMessage, systemPrompt, type ContextLine, type Direction } from "@/lib/prompt";
+import { buildUserMessage, systemPrompt, type ContextLine, type Direction, type TranslationResult } from "@/lib/prompt";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,6 +11,20 @@ const MODEL = process.env.ANTHROPIC_MODEL || "claude-opus-5-5";
 const EFFORT = (process.env.ANTHROPIC_EFFORT || "low") as "low" | "medium" | "high";
 // Server-side refusal fallbacks exist only on these model families; other models (e.g. Haiku) reject the parameter.
 const FALLBACKS = /^claude-(opus-5|sonnet-5-5|fable-5|mythos-5)/.test(MODEL);
+const RESULT_SCHEMA = {
+  type: "object",
+  properties: { translation: { type: "string" }, note: { type: "string" } },
+  required: ["translation", "note"],
+  additionalProperties: false,
+};
+
+/** Read the leading JSON string as it streams, stopping at an incomplete escape or the closing quote. */
+function translationSoFar(json: string): string {
+  const match = /^\s*\{\s*"translation"\s*:\s*"((?:[^"\\]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*)/.exec(json);
+  if (!match) return "";
+  const text = JSON.parse(`"${match[1]}"`) as string;
+  return text.replace(/[\uD800-\uDBFF]$/, "");
+}
 
 type Body = {
   text?: string;
@@ -35,11 +49,12 @@ export async function POST(req: Request) {
     return Response.json({ error: `Unknown language "${body.lang ?? ""}".` }, { status: 400 });
   }
   const context = Array.isArray(body.context) ? body.context.slice(-8) : [];
+  const withNotes = req.headers.get("accept")?.includes("application/x-ndjson");
 
   const stream = client.beta.messages.stream({
     model: MODEL,
     max_tokens: 2048,
-    output_config: { effort: EFFORT },
+    output_config: { effort: EFFORT, format: { type: "json_schema", schema: RESULT_SCHEMA } },
     // If a safety classifier declines, the API retries on a fallback model in the same call.
     ...(FALLBACKS
       ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }
@@ -71,17 +86,30 @@ export async function POST(req: Request) {
   const readable = new ReadableStream<Uint8Array>({
     async start(controller) {
       try {
+        let json = "";
+        let shown = "";
+        const send = (result: TranslationResult) => {
+          if (withNotes) controller.enqueue(encoder.encode(`${JSON.stringify(result)}\n`));
+          else if (result.translation.length > shown.length) controller.enqueue(encoder.encode(result.translation.slice(shown.length)));
+          shown = result.translation;
+        };
         let result = first;
         while (!result.done) {
           const event = result.value as Anthropic.Beta.BetaRawMessageStreamEvent;
           if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
-            controller.enqueue(encoder.encode(event.delta.text));
+            json += event.delta.text;
+            const translation = translationSoFar(json);
+            if (translation !== shown) send({ translation });
           }
           result = await events.next();
         }
         const final = await stream.finalMessage();
         if (final.stop_reason === "refusal") {
           console.warn("translation refused", final.stop_details);
+          send({ translation: shown.trim(), note: "The interpreter could not translate this line." });
+        } else {
+          const output = JSON.parse(json) as { translation: string; note: string };
+          send({ translation: output.translation.trim(), note: output.note.trim() || undefined });
         }
         controller.close();
       } catch (err) {
@@ -97,7 +125,7 @@ export async function POST(req: Request) {
 
   return new Response(readable, {
     headers: {
-      "Content-Type": "text/plain; charset=utf-8",
+      "Content-Type": `${withNotes ? "application/x-ndjson" : "text/plain"}; charset=utf-8`,
       "Cache-Control": "no-store",
       "X-Accel-Buffering": "no",
     },

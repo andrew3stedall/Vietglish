@@ -50,6 +50,8 @@ Source: [`app/api/translate/route.ts`](../app/api/translate/route.ts)
 
 `200` with `Content-Type: text/plain; charset=utf-8`. The body is the translation, streamed as it's generated, with nothing else in it.
 
+With `Accept: application/x-ndjson`, the response contains one JSON object per line. Each object contains the `translation` so far. The final object may also contain an English `note` about unclear speech or recognition. The app displays the note separately and uses only `translation` for playback.
+
 If the model declines the request even after the fallback, the stream ends with whatever text came before. That is usually nothing. The server logs `translation refused` with the details.
 
 If the connection to Anthropic fails partway through, the stream is aborted with an error. The browser shows that turn as failed.
@@ -224,7 +226,7 @@ Acts, scenes and lines live in the local SQLite database ([`lib/db.ts`](../lib/d
 | `/api/acts/[id]` | PATCH | any of `name, language, emoji, color, notes, onlyTwo, archived` | `{ act }`. `409` if `language` changes while the act has any scene. Unarchiving gives its scenes a fresh 30 days. |
 | `/api/acts/[id]` | DELETE | | `204`. Deletes its scenes and lines too. |
 | `/api/scenes` | GET | `?act=<id>`, `?archived=0\|1` | `{ scenes }`, newest activity first, with `firstLine`/`lastLine` (English). Archives scenes inactive for 30 days first (at most once a minute). |
-| `/api/scenes/[id]` | GET | | `{ scene }` with `lines` (oldest first) and `speakers`. |
+| `/api/scenes/[id]` | GET | | `{ scene }` with `lines` (oldest first, by `heardAt` then `seq`) and `speakers`. |
 | `/api/scenes/[id]` | PATCH | any of `title` (text, or `null`/`""` for untitled), `archived`, `actId`, `speakers` (`{ "<speaker key>": { n, name?, notes?, personId? } }`, replaces the stored set) | `{ scene }`. A title set here is never overwritten by auto-titling. Moving needs an active scene and an active act in the same language, else `409`. |
 | `/api/scenes/[id]` | DELETE | | `204` |
 | `/api/scenes/[id]/lines/[lineId]` | PUT | `{ seq, who, sourceText, translation, status?, heardAt, speakerKey?, speakerName?, personId? }`, plus `actId` (and optional `title`) when the scene doesn't exist yet | Saves a line, or updates it in place if that id was saved before (its `seq` and `heardAt` stay as first saved). `201` when it created the scene, else `200`, with `{ scene }`. `409` if another line in the scene has that `seq`. |
