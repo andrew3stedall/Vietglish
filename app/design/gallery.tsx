@@ -45,6 +45,7 @@ export function DesignGallery({ screen, act: actParam }: { screen: string; act?:
           act,
           backHref: "/design?screen=home",
           actHref: `/design?screen=act-edit&filter=${act.id}`,
+          moveTargets: acts.filter((a) => a.id !== act.id && a.language === act.language && a.archivedAt === null),
           renaming: screen === "scene-rename",
           settingsOpen: screen === "scene-settings",
         }}

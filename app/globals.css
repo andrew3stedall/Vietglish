@@ -33,6 +33,7 @@
   --speak-fill-fg: light-dark(#ffffff, #0c1a30);
   --danger: light-dark(#b42318, #ff8a80);
   --danger-soft: light-dark(#fdecea, #3a1918);
+  --danger-fg: light-dark(#ffffff, #2a0d0b);
 
   /* UI SDK's own tokens, so its popups, switches and dialogs match. */
   --ui-background: var(--panel);
@@ -70,6 +71,7 @@
   --color-brand: var(--brand);
   --color-destructive: var(--danger);
   --color-destructive-soft: var(--danger-soft);
+  --color-destructive-foreground: var(--danger-fg);
   --color-border: var(--line);
   --color-input: var(--line);
   --color-ring: var(--brand);
@@ -208,6 +210,8 @@ body {
 .transcript [data-slot="scroll-area-viewport"] {
   height: 100%;
   border-radius: 12px;
+  /* Lines fade under the header rather than being cut in half. */
+  mask-image: linear-gradient(to bottom, transparent, #000 20px);
 }
 .transcript [data-slot="scroll-area-viewport"]:focus-visible {
   outline: 3px solid var(--brand);
@@ -328,7 +332,8 @@ body {
   overflow-wrap: anywhere;
 }
 .main.draft {
-  color: var(--muted);
+  color: var(--text);
+  opacity: 0.72;
 }
 /* Read-along: the word the voice is on is lit up; words still to come are softer. */
 .main.reading .now {
@@ -785,7 +790,12 @@ body {
   bottom: -20px;
   margin: 0 -20px -20px;
   padding: 12px 20px 20px;
+  border-top: 1px solid var(--line);
   background: var(--panel);
+}
+/* On a phone, a sheet's buttons share the width so each is easy to reach. */
+@media (max-width: 480px) {
+  .dialog .dialog-actions > :not(.spacer) { flex: 1; }
 }
 .dialog[data-presentation="sheet"] .sticky-actions {
   bottom: calc(-20px - env(safe-area-inset-bottom));
@@ -848,15 +858,20 @@ body {
   letter-spacing: -0.02em;
 }
 .act-filter {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  border-bottom: 1px solid var(--line);
+}
+/* The chip row scrolls sideways on a phone, fading at the edge so it's clear there's more. */
+.act-filter-scroll {
   padding: 10px 16px;
   overflow-x: auto;
   scrollbar-width: none;
-  border-bottom: 1px solid var(--line);
+  mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
 }
-.act-filter::-webkit-scrollbar { display: none; }
+.act-filter-scroll::-webkit-scrollbar { display: none; }
+@media (min-width: 640px) {
+  .act-filter-scroll { overflow: visible; mask-image: none; }
+  .act-filter-scroll .chips { flex-wrap: wrap; }
+}
 .chips {
   display: flex;
   gap: 8px;
@@ -888,9 +903,9 @@ body {
   outline: 3px solid var(--brand);
   outline-offset: 2px;
 }
-.chip-add {
-  border-style: dashed;
-  color: var(--brand);
+.chips > .chip:last-child { margin-right: 24px; }
+@media (min-width: 640px) {
+  .chips > .chip:last-child { margin-right: 0; }
 }
 
 .scene-scroll {
@@ -946,12 +961,21 @@ body {
   gap: 2px;
   min-width: 0;
 }
+.scene-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+/* Titles get two lines before truncating; the preview line truncates first. */
 .scene-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: 1.05rem;
   font-weight: 650;
+  line-height: 1.3;
 }
 .scene-title.untitled { font-weight: 550; }
 .scene-sub {
@@ -963,8 +987,7 @@ body {
 }
 .scene-act { font-weight: 600; color: var(--text); }
 .scene-time {
-  align-self: flex-start;
-  margin-top: 4px;
+  flex: none;
   font-size: 0.85rem;
   color: var(--muted);
   white-space: nowrap;
@@ -975,8 +998,7 @@ body {
   margin-right: 4px;
   color: var(--muted);
 }
-.scene-row.dim .act-badge { filter: grayscale(0.6); opacity: 0.8; }
-.scene-row.dim .scene-title { font-weight: 550; }
+.scene-row.dim .act-badge { filter: grayscale(0.7); }
 
 [data-slot="menu-content"].row-menu {
   min-width: 230px;
@@ -1071,8 +1093,8 @@ body {
 .first-run-steps {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  width: 100%;
+  gap: 12px;
+  width: fit-content;
   margin: 8px 0 0;
   padding: 0;
   list-style: none;
@@ -1082,10 +1104,6 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--panel);
   font-weight: 600;
 }
 .first-run-steps li span {
@@ -1134,7 +1152,7 @@ body {
   background: var(--talk-soft);
 }
 .emoji-option:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
-.color-grid { display: flex; flex-wrap: wrap; gap: 10px; }
+[data-slot="radio-group"].color-grid { display: flex; flex-direction: row; flex-wrap: wrap; gap: 10px; }
 [data-slot="radio"].color-option {
   width: 44px;
   height: 44px;
@@ -1175,7 +1193,7 @@ body {
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  min-height: 32px;
+  min-height: 44px;
   margin-left: -6px;
   padding: 0 6px;
   border: 0;
@@ -1190,7 +1208,7 @@ body {
 }
 .scene-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scene-name svg { flex: none; width: 16px; height: 16px; color: var(--muted); }
-.scene-name.untitled { color: var(--muted); }
+.scene-name.untitled { font-weight: 600; }
 .scene-name:hover { background: var(--subtle); }
 .scene-name:focus-visible { outline: 3px solid var(--brand); outline-offset: 1px; }
 .scene-meta {
@@ -1213,7 +1231,8 @@ body {
 }
 .act-row-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
 .act-row-text small { font-size: 0.85rem; color: var(--muted); }
-.scene-actions { flex-direction: row; flex-wrap: wrap; }
+.scene-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.scene-actions > * { width: 100%; }
 
 /* speeches and lines */
 .speech {
@@ -1233,6 +1252,25 @@ body {
   padding: 0 4px;
 }
 .speech.me .speech-head { flex-direction: row-reverse; }
+.who-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--subtle);
+  font-size: 0.9rem;
+  font-weight: 650;
+  color: var(--text);
+}
+.speech-head .phase { margin-left: 0; }
+.line-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.line-foot .turn-play { flex: none; width: auto; margin: 0 -6px -4px 0; }
 .speech-time {
   font-size: 0.8rem;
   color: var(--muted);
@@ -1251,7 +1289,6 @@ body {
   margin-bottom: 2px;
 }
 .line-head .phase { margin-left: 0; margin-right: auto; }
-.line-head .turn-play { width: auto; margin: -2px -4px 0 auto; }
 .day-sep {
   display: flex;
   align-items: center;
@@ -1271,3 +1308,23 @@ body {
 @media (max-width: 480px) {
   .speech { max-width: 92%; }
 }
+
+.archived-act { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.archived-act .act-card { margin-top: 0; }
+
+/* toasts */
+.toasts[data-slot="toast-region"] { --toast-width: min(420px, calc(100vw - 32px)); }
+[data-slot="toast"].toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
+}
+.toast-text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.toast-title { font-weight: 650; }
+.toast-desc { font-size: 0.9rem; color: var(--muted); }

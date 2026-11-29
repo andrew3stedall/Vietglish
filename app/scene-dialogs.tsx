@@ -36,26 +36,26 @@ export function RenameDialog({
   open,
   onOpenChange,
   title,
-  automatic,
+  source,
   onSave,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The name shown now. */
   title: string;
-  /** The current name came from the app, not from you. */
-  automatic: boolean;
+  /** Where the name came from: not named yet, named by the app, or by you. */
+  source: "none" | "auto" | "user";
   onSave: (title: string) => void;
 }) {
   const [value, setValue] = useState(title);
   useEffect(() => {
-    if (open) setValue(title);
-  }, [open, title]);
+    if (open) setValue(source === "none" ? "" : title);
+  }, [open, title, source]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} presentation="auto">
       <DialogBackdrop className="dialog-backdrop" />
-      <DialogContent className="dialog" initialFocus="content">
+      <DialogContent className="dialog">
         <Head title="Rename scene" />
         <form
           className="dialog-form"
@@ -67,11 +67,21 @@ export function RenameDialog({
         >
           <Field className="field">
             <FieldLabel>Name</FieldLabel>
-            <Input value={value} onValueChange={setValue} maxLength={60} autoComplete="off" autoFocus />
+            <Input
+              value={value}
+              onValueChange={setValue}
+              placeholder={source === "none" ? title : undefined}
+              maxLength={60}
+              autoComplete="off"
+              autoFocus
+              onFocus={(e) => e.currentTarget.select()}
+            />
             <FieldDescription>
-              {automatic
-                ? "Named automatically from what was said. Your own name is never replaced."
-                : "Clear the name to let the app name it from what was said."}
+              {source === "user"
+                ? "Clear the name and save to let the app name it again from what was said."
+                : source === "auto"
+                  ? "Named by the app from what was said. A name you give it is never replaced."
+                  : "Not named yet: the app names it after a few lines. A name you give it is never replaced."}
             </FieldDescription>
           </Field>
           <div className="dialog-actions">

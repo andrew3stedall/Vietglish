@@ -10,7 +10,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@ui-sdk/react/dialog";
-import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
+import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
@@ -52,7 +52,7 @@ export function ActSheet({
   onArchive?: () => void;
   onDelete?: () => void;
 }) {
-  const blank: ActDraft = { name: "", language: LANGUAGES[0].code, emoji: ACT_EMOJI[0], color: "terracotta", notes: "", onlyTwo: true };
+  const blank: ActDraft = { name: "", language: LANGUAGES[0].code, emoji: ACT_EMOJI[0][0], color: "terracotta", notes: "", onlyTwo: true };
   const [d, setD] = useState<ActDraft>(act ?? blank);
   useEffect(() => {
     if (open) setD(act ?? blank);
@@ -76,7 +76,7 @@ export function ActSheet({
               <DialogDescription className="dialog-desc">
                 {editing
                   ? "Used by every scene in this act."
-                  : "Who you're talking to, and in which language. Each conversation becomes a scene in it."}
+                  : "Who you talk to, in which language."}
               </DialogDescription>
             </div>
           </div>
@@ -95,7 +95,9 @@ export function ActSheet({
           }}
         >
           <Field className="field">
-            <FieldLabel>Name</FieldLabel>
+            <FieldLabel>
+              Name <span className="font-normal text-muted-foreground">(required)</span>
+            </FieldLabel>
             <Input
               value={d.name}
               onValueChange={(v) => set("name", v)}
@@ -139,8 +141,10 @@ export function ActSheet({
           </Field>
 
           <Field className="field">
-            <FieldLabel>Who am I talking to?</FieldLabel>
-            <Textarea value={d.notes} onValueChange={(v) => set("notes", v)} rows={3} placeholder={lang.notesPlaceholder} />
+            <FieldLabel>
+              Who am I talking to? <span className="font-normal text-muted-foreground">(optional)</span>
+            </FieldLabel>
+            <Textarea value={d.notes} onValueChange={(v) => set("notes", v)} rows={2} placeholder={lang.notesPlaceholder} />
             <FieldDescription>Helps the translator choose the right pronouns and politeness.</FieldDescription>
           </Field>
 
@@ -152,24 +156,24 @@ export function ActSheet({
             <FieldDescription>Stops speech-to-text guessing other languages. Turn off if someone switches to a third.</FieldDescription>
           </Field>
 
-          <fieldset className="field look-field">
-            <legend className="setting-label">Icon</legend>
+          <FieldSet className="field look-field">
+            <FieldLegend className="setting-label">Icon</FieldLegend>
             <ToggleGroup
               value={[d.emoji]}
               onValueChange={(v) => v[0] && set("emoji", v[0] as string)}
               aria-label="Icon"
               className="emoji-grid"
             >
-              {ACT_EMOJI.map((e) => (
-                <Toggle key={e} value={e} className="emoji-option" aria-label={e}>
-                  {e}
+              {ACT_EMOJI.map(([e, label]) => (
+                <Toggle key={e} value={e} className="emoji-option" aria-label={label}>
+                  <span aria-hidden>{e}</span>
                 </Toggle>
               ))}
             </ToggleGroup>
-          </fieldset>
+          </FieldSet>
 
-          <fieldset className="field look-field">
-            <legend className="setting-label">Colour</legend>
+          <FieldSet className="field look-field">
+            <FieldLegend className="setting-label">Colour</FieldLegend>
             <RadioGroup
               value={d.color}
               onValueChange={(v) => set("color", v as ActColor)}
@@ -180,7 +184,7 @@ export function ActSheet({
                 <Radio key={c} value={c} aria-label={COLOR_NAMES[c]} className={cn("color-option", `act-${c}`)} />
               ))}
             </RadioGroup>
-          </fieldset>
+          </FieldSet>
 
           {editing && (onArchive || onDelete) && (
             <div className="settings-section">

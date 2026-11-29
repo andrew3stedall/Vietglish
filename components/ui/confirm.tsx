@@ -38,7 +38,7 @@ export function ConfirmButton({
     >
       <AlertDialogTrigger
         aria-label={ariaLabel}
-        className={cn(buttonVariants({ variant: "destructive", size: "sm" }), "h-10", className)}
+        className={cn(buttonVariants({ variant: "destructive", size: "sm" }), "h-11", className)}
       >
         {children}
       </AlertDialogTrigger>
@@ -50,7 +50,7 @@ export function ConfirmButton({
         </div>
         <div className="dialog-actions">
           <AlertDialogClose className={buttonVariants({ variant: "outline" })}>Cancel</AlertDialogClose>
-          <AlertDialogClose value="confirm" className={buttonVariants({ variant: "destructive" })}>
+          <AlertDialogClose value="confirm" className={buttonVariants({ variant: "danger" })}>
             {confirm}
           </AlertDialogClose>
         </div>

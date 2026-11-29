@@ -11,8 +11,19 @@ import { LANGUAGES, type Language } from "./languages";
 export const ACT_COLORS = ["terracotta", "jade", "sky", "rose", "violet", "saffron"] as const;
 export type ActColor = (typeof ACT_COLORS)[number];
 
-/** Emoji offered when making an act. Any emoji works; these are just quick picks. */
-export const ACT_EMOJI = ["🍜", "🏠", "🛵", "🪔", "☕", "🏥", "🛍️", "✈️", "🎉", "💼"] as const;
+/** Emoji offered when making an act, with names for screen readers. */
+export const ACT_EMOJI = [
+  ["🍜", "Noodles"],
+  ["🏠", "House"],
+  ["🛵", "Scooter"],
+  ["🪔", "Diya lamp"],
+  ["☕", "Coffee"],
+  ["🏥", "Hospital"],
+  ["🛍️", "Shopping"],
+  ["✈️", "Plane"],
+  ["🎉", "Party"],
+  ["💼", "Work"],
+] as const;
 
 export type Act = {
   id: string;
