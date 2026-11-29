@@ -71,7 +71,7 @@ export function ActSheet({
               <DialogTitle className="dialog-title">{editing ? "Act settings" : "New act"}</DialogTitle>
               <DialogDescription className="dialog-desc">
                 {editing
-                  ? "Used by every scene in this act. Archive or delete it from the act's ⋯ menu."
+                  ? "Used by every scene in this act."
                   : "Who you talk to, in which language."}
               </DialogDescription>
             </div>
@@ -101,8 +101,10 @@ export function ActSheet({
               maxLength={60}
               autoComplete="off"
               required
+              pattern=".*\S.*"
             />
             <FieldError match="valueMissing">Give the act a name.</FieldError>
+            <FieldError match="patternMismatch">Give the act a name.</FieldError>
           </Field>
 
           <Field className="field">

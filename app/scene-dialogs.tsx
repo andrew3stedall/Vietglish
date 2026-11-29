@@ -212,7 +212,9 @@ export function NewSceneDialog({
         <ActChoice acts={acts} value={actId} onChange={setActId} now={now} label="Act" />
         <div className="dialog-actions">
           <DialogClose className={buttonVariants({ variant: "outline" })}>Cancel</DialogClose>
-          <Button onClick={() => onStart(actId)}>Start scene</Button>
+          <Button disabled={!actId} onClick={() => onStart(actId)}>
+            Start scene
+          </Button>
         </div>
       </DialogContent>
     </Dialog>

@@ -95,7 +95,7 @@ export function AppSettingsSheet({
           </div>
         )}
         <div className="settings-section">
-          <div className="setting-row">
+          <div className="setting-row backup-row">
             <span>
               <span className="setting-label">Backup</span>
               <small>Downloads one file with every act and scene to this device. Saved voices aren&apos;t included.</small>

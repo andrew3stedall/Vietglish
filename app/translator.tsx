@@ -77,6 +77,7 @@ import { ActBadge } from "./act-badge";
 import { DeleteSceneDialog, MoveDialog, RenameDialog } from "./scene-dialogs";
 import { Toast, ToastAction, ToastDescription, ToastRegion, ToastTitle, createToaster } from "@ui-sdk/react/toast";
 import { AppSettingsSheet } from "./app-settings";
+import { ActSheet } from "./act-sheet";
 import { clockTime, dayLabel, daysAgo, fullTime, groupSpeeches, type Act } from "@/lib/history";
 
 /** When the translator is a saved scene: its title and act fill the header (see lib/history.ts). */
@@ -86,16 +87,18 @@ export type SceneChrome = {
   act: Act;
   /** Back to the list of scenes. */
   backHref: string;
-  /** The act's settings (language, notes, "Only … + English"). */
-  actHref: string;
+  /** The act's own page, if any (the act's settings open in place). */
+  actHref?: string;
   /** Open the rename dialog straight away (design previews). */
   renaming?: boolean;
   /** Open the scene settings straight away (design previews). */
   settingsOpen?: boolean;
   /** Active acts in the same language it could move to. */
   moveTargets?: Act[];
-  /** Archived already (Delete then doesn't offer to archive it). */
+  /** Archived on its own (Delete then doesn't offer to archive it). */
   archived?: boolean;
+  /** Its act is archived: the scene can't move, and unarchiving means unarchiving the act. */
+  actArchived?: boolean;
   /** Line count, for the delete confirmation. */
   lineCount?: number;
   onArchive?: () => void;
@@ -268,6 +271,8 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
   const [deleting, setDeleting] = useState(false);
   const [sceneAct, setSceneAct] = useState(scene?.act);
   const [archived, setArchived] = useState(scene?.archived ?? false);
+  const [actArchived, setActArchived] = useState(scene?.actArchived ?? false);
+  const [editingAct, setEditingAct] = useState(false);
   const [toast] = useState(() => createToaster());
   useEffect(() => () => toast.dismiss(), [toast]);
   const NOTES_KEY = notesKey(lang.slug);
@@ -1088,11 +1093,13 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
     const ours = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (!el || el === document.body) return true;
-      if (el.closest(".talk")) return true;
+      // The talk button, but not Stop playback (it shares the slot): Space there presses it.
+      if (el.closest(".talk:not(.stop-playback)")) return true;
       return !el.closest("input, textarea, select, button, a, [contenteditable], [role], [data-slot]");
     };
     const down = (e: KeyboardEvent) => {
-      if (e.code !== "Space" || !on || !ours(e)) return;
+      // Not while reconnecting: the talk button is disabled then too.
+      if (e.code !== "Space" || !on || !micModeRef.current || !ours(e)) return;
       e.preventDefault();
       if (e.repeat) return;
       spaceHeld.current = true;
@@ -1198,7 +1205,7 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
                 <span className="scene-meta-act">{(sceneAct ?? scene.act).name}</span>
                 <span aria-hidden>·</span>
                 <span className="whitespace-nowrap">{lang.name} ⇄ English</span>
-                {archived && <span className="archived-tag">Archived</span>}
+                {(archived || actArchived) && <span className="archived-tag">Archived</span>}
               </p>
             </div>
           </>
@@ -1234,20 +1241,27 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
                     <span className="setting-label">{(sceneAct ?? scene.act).name}</span>
                     <small>{lang.name} ⇄ English</small>
                   </span>
-                  <a
-                    href={scene.actHref}
-                    className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-11 no-underline")}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-11"
                     aria-label={`Edit ${(sceneAct ?? scene.act).name}`}
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      setEditingAct(true);
+                    }}
                   >
                     <Pencil aria-hidden />
                     Edit act
-                  </a>
+                  </Button>
                   </div>
                   <p className="act-row-notes">{(sceneAct ?? scene.act).notes || "No notes yet."}</p>
                 </div>
                 <div className="scene-actions">
                   <Button
                     variant="outline"
+                    size="sm"
+                    className="h-11"
                     onClick={() => {
                       setSettingsOpen(false);
                       setRenaming(true);
@@ -1256,9 +1270,11 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
                     <Pencil aria-hidden />
                     Rename
                   </Button>
-                  {(scene.moveTargets?.length ?? 0) > 0 && (
+                  {(scene.moveTargets?.length ?? 0) > 0 && !archived && !actArchived && (
                     <Button
                       variant="outline"
+                      size="sm"
+                      className="h-11"
                       onClick={() => {
                         setSettingsOpen(false);
                         setMoving(true);
@@ -1270,14 +1286,19 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
                   )}
                   <Button
                     variant="outline"
+                    size="sm"
+                    className="h-11"
                     onClick={() => {
                       setSettingsOpen(false);
-                      if (archived) setArchived(false);
+                      if (actArchived) {
+                        setActArchived(false);
+                        toast(`Unarchived ${(sceneAct ?? scene.act).name}`, { description: "Its scenes are back in the list." });
+                      } else if (archived) setArchived(false);
                       else archiveThis();
                     }}
                   >
-                    {archived ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
-                    {archived ? "Unarchive" : "Archive"}
+                    {archived || actArchived ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
+                    {actArchived ? "Unarchive act" : archived ? "Unarchive" : "Archive"}
                   </Button>
                 </div>
                 <div className="settings-section">
@@ -1439,12 +1460,21 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
               });
             }}
           />
+          <ActSheet
+            open={editingAct}
+            onOpenChange={setEditingAct}
+            act={sceneAct ?? scene.act}
+            onSave={(d) => {
+              setSceneAct({ ...(sceneAct ?? scene.act), ...d });
+              toast("Act saved", { description: "New translations in this scene use it straight away." });
+            }}
+          />
           <DeleteSceneDialog
             open={deleting}
             onOpenChange={setDeleting}
             title={title?.text ?? ""}
             lineCount={scene.lineCount ?? turns.length}
-            canArchive={!archived}
+            canArchive={!archived && !actArchived}
             onDelete={() => scene.onDelete?.()}
             onArchive={archiveThis}
           />
@@ -1529,7 +1559,7 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
               return (
                 <Fragment key={first.id}>
                   {newDay && (
-                    <p className="day-sep" role="separator">
+                    <p className="day-sep">
                       <span>{dayLabel(first.at!, Date.now())}</span>
                     </p>
                   )}
@@ -1590,7 +1620,7 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
                             </div>
                           )}
                           {t.status === "error" ? (
-                            <div className="turn-error" title={t.error}>
+                            <div className="turn-error" title={t.error} role="alert">
                               <strong>
                                 <AlertCircle aria-hidden />
                                 Couldn&apos;t translate this.

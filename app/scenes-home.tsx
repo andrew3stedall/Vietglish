@@ -113,7 +113,7 @@ export function ScenesHome({
   };
   // The chosen chip is always in view, even when the row scrolls on a phone.
   useEffect(() => {
-    chipsRef.current?.querySelector("[data-pressed]")?.scrollIntoView({ inline: "center", block: "nearest" });
+    chipsRef.current?.querySelector("[data-pressed]")?.scrollIntoView({ inline: "nearest", block: "nearest" });
     measureFade();
   }, [filter, acts.length]);
   useEffect(() => {
@@ -238,7 +238,7 @@ export function ScenesHome({
       <NewSceneDialog
         open={dialog?.kind === "new-scene"}
         onOpenChange={(o) => !o && close()}
-        acts={activeActs}
+        acts={[...activeActs].sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0))}
         defaultActId={lastUsed?.id ?? ""}
         now={now}
         onStart={(id) => {
@@ -302,8 +302,13 @@ export function ScenesHome({
             <div className="flex flex-col gap-1.5">
               <AlertDialogTitle className="dialog-title">Delete {actById.get(dialog.actId)?.name}?</AlertDialogTitle>
               <AlertDialogDescription className="dialog-desc">
-                Its {plural(actById.get(dialog.actId)?.sceneCount ?? 0, "scene")} are deleted too, and this can&apos;t be
-                undone. Archiving keeps them, out of the way.
+                {(() => {
+                  const n = actById.get(dialog.actId)?.sceneCount ?? 0;
+                  return n === 0
+                    ? "This can't be undone."
+                    : `${n === 1 ? "Its scene is" : `All ${n} of its scenes are`} deleted too, and this can't be undone.`;
+                })()}
+                {actById.get(dialog.actId)?.archivedAt === null ? " Archiving keeps it, out of the way." : ""}
               </AlertDialogDescription>
             </div>
             <div className="dialog-actions confirm-actions">
@@ -395,24 +400,24 @@ export function ScenesHome({
       <li key={s.id} className={cn("scene-row", archivedRow && "dim")}>
         <a href={sceneHref(s.id)} className="scene-link">
           <ActBadge act={act} />
+          {/* Like a mail list: who and when on top, then the title and the last line, each with the full width. */}
           <span className="scene-text">
-            <span className="scene-title-row">
-              <span className={cn("scene-title", !s.title && "untitled")}>{title}</span>
+            <span className="scene-meta-row">
+              {!filterAct && !archivedView ? (
+                <span className="scene-act">
+                  {act.name}
+                  <LangCode code={act.language} className="ml-1.5" />
+                  <span className="sr-only">, {languageByCode(act.language)?.name}</span>
+                </span>
+              ) : (
+                <span />
+              )}
               <time className="scene-time" dateTime={new Date(t).toISOString()} title={fullTime(t)}>
                 {time}
               </time>
             </span>
-            <span className="scene-sub">
-              {!filterAct && !archivedView && (
-                <>
-                  <span className="scene-act">{act.name}</span>
-                  <LangCode code={act.language} className="ml-1.5" />
-                  <span className="sr-only">, {languageByCode(act.language)?.name}</span>
-                  <span aria-hidden> · </span>
-                </>
-              )}
-              {preview}
-            </span>
+            <span className={cn("scene-title", !s.title && "untitled")}>{title}</span>
+            <span className="scene-sub">{preview}</span>
           </span>
         </a>
         <Menu
@@ -524,10 +529,9 @@ export function ScenesHome({
             pressed={archivedView}
             onPressedChange={(on) => setFilter(on ? "archived-acts" : "all")}
             className="chip chip-archived"
-            aria-label={`Archived acts (${archivedActs.length})`}
           >
             <Archive aria-hidden />
-            <span aria-hidden>{archivedActs.length}</span>
+            Archived <span className="count">{archivedActs.length}</span>
           </Toggle>
         )}
       </nav>
@@ -553,7 +557,7 @@ export function ScenesHome({
                 onClick={() => setDialog({ kind: "act-edit", actId: filterAct.id })}
               >
                 <Pencil aria-hidden />
-                <span className="btn-label">Edit</span>
+                Edit
               </Button>
               <Menu
                 onAction={(v) => {
@@ -569,12 +573,6 @@ export function ScenesHome({
                   <MoreHorizontal aria-hidden />
                 </MenuTrigger>
                 <MenuContent align="end" className="row-menu">
-                  <MenuItem value="edit">
-                    <MenuItemIcon>
-                      <Pencil />
-                    </MenuItemIcon>
-                    Edit act
-                  </MenuItem>
                   <MenuItem value="archive">
                     <MenuItemIcon>
                       <Archive />
@@ -595,6 +593,12 @@ export function ScenesHome({
           </section>
         )}
 
+        {archivedView && (
+          <div className="archived-head">
+            <h2 className="group-label">Archived acts</h2>
+            <p>Unarchive an act to add new scenes to it. Nothing here is deleted.</p>
+          </div>
+        )}
         {archivedView &&
           archivedActs.map((a) => {
             const its = scenes.filter((s) => s.actId === a.id).sort(byActivity);
@@ -640,9 +644,15 @@ export function ScenesHome({
                     </Menu>
                   </div>
                   <div className="act-card-actions">
-                    <Button variant="outline" size="sm" className="h-11" onClick={() => restoreAct(a)}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-11"
+                      aria-label={`Unarchive ${a.name}`}
+                      onClick={() => restoreAct(a)}
+                    >
                       <ArchiveRestore aria-hidden />
-                      Unarchive {a.name}
+                      Unarchive
                     </Button>
                   </div>
                 </div>
