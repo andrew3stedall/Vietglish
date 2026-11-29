@@ -104,6 +104,23 @@ export type StoredSettings = AppSettings & { stored: (keyof AppSettings)[] };
 
 export const DEFAULT_SETTINGS: AppSettings = { voiceId: null, readEnglish: false, handsFree: false };
 
+/** Marks around matched words in a search snippet (control characters, so they can't be typed). */
+export const HIT_START = "\u0002";
+export const HIT_END = "\u0003";
+
+export type SearchHit = {
+  lineId: string;
+  seq: number;
+  who: "me" | "them";
+  speakerName: string | null;
+  heardAt: number;
+  /** A few words around the match, with HIT_START / HIT_END around each matched word. */
+  snippet: string;
+};
+
+/** A scene that matched a search: its title, or up to 3 of its lines. */
+export type SearchResult = { scene: SceneSummary; hits: SearchHit[]; titleMatch: boolean };
+
 /** Scenes with no new lines for this long move to Archived by themselves. */
 export const AUTO_ARCHIVE_DAYS = 30;
 

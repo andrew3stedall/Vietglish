@@ -1494,3 +1494,87 @@ body {
   gap: 10px;
   min-width: 0;
 }
+
+/* search */
+.search-top { gap: 8px; }
+.search-field {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.search-field input {
+  width: 100%;
+  height: 44px;
+  padding-left: 40px;
+  border-radius: 999px;
+}
+.search-field .search-icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.search-note {
+  margin: 8px 4px 10px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.search-result { border-top: 1px solid var(--line); }
+.search-result:first-child { border-top: 0; }
+.search-result > .scene-link { padding-right: 16px; }
+.search-result:has(> .scene-link:hover) > .scene-link { background: var(--subtle); }
+.search-result.dim .act-badge { filter: grayscale(0.7); }
+.search-hits {
+  list-style: none;
+  margin: 0;
+  padding: 0 10px 8px 70px;
+}
+.search-hit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+}
+.search-hit:hover { background: var(--subtle); }
+.search-hit:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: -3px;
+}
+.search-hit-who {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.search-hit-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 0.95rem;
+  line-height: 1.35;
+}
+mark {
+  padding: 0 2px;
+  border-radius: 4px;
+  background: var(--talk-soft);
+  color: var(--text);
+  font-weight: 650;
+}
+@media (max-width: 420px) {
+  .search-hits { padding-left: 14px; }
+}
+/* A line opened from a search result. */
+.line.found {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+  transition: outline-color 0.6s;
+}

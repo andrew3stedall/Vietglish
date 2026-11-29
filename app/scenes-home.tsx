@@ -10,6 +10,7 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  Search,
   Settings,
   Trash2,
 } from "lucide-react";
@@ -39,11 +40,13 @@ import {
   sceneTitle,
   type Act,
   type SceneSummary,
+  type SearchResult,
 } from "@/lib/history";
 import { ActBadge, LangCode } from "./act-badge";
 import { ActSheet, type ActDraft } from "./act-sheet";
 import { AppSettingsSheet, type Voice } from "./app-settings";
 import { DeleteSceneDialog, MoveDialog, NewSceneDialog, RenameDialog } from "./scene-dialogs";
+import { SceneSearch } from "./scene-search";
 import type { MyVoice, Person } from "./people";
 
 type Filter = "all" | "archived-acts" | string;
@@ -101,6 +104,7 @@ export function ScenesHome({
   settings,
   initial,
   persist,
+  search,
 }: {
   acts: Act[];
   scenes: SceneSummary[];
@@ -108,9 +112,13 @@ export function ScenesHome({
   sceneHref: (id: string) => string;
   onStartScene: (actId: string) => void;
   settings: SettingsData;
-  initial?: { filter?: Filter; archivedOpen?: boolean; open?: HomeOpen };
+  /** `search`: open the search screen with this query (design previews). */
+  initial?: { filter?: Filter; archivedOpen?: boolean; open?: HomeOpen; search?: string };
   persist?: HomePersist;
+  /** Searches every scene; without it there's no search button. */
+  search?: (q: string) => Promise<SearchResult[]>;
 }) {
+  const [searching, setSearching] = useState(initial?.search !== undefined);
   const [actRows, setActs] = useState(initialActs);
   const [scenes, setScenes] = useState(initialScenes);
   // With real data every scene is here, so each act's count and last activity follow moves and
@@ -289,6 +297,11 @@ export function ScenesHome({
     setDialog({ kind: "new-scene" });
   };
 
+  const searchButton = search && (
+    <Button variant="outline" size="icon" aria-label="Search scenes" onClick={() => setSearching(true)}>
+      <Search aria-hidden />
+    </Button>
+  );
   const settingsButton = (
     <Button variant="outline" size="icon" aria-label="App settings" onClick={() => setDialog({ kind: "settings" })}>
       <Settings aria-hidden />
@@ -583,6 +596,19 @@ export function ScenesHome({
     );
   };
 
+  if (searching && search) {
+    return (
+      <SceneSearch
+        acts={acts}
+        now={now}
+        sceneHref={sceneHref}
+        search={search}
+        onClose={() => setSearching(false)}
+        initialQuery={initial?.search}
+      />
+    );
+  }
+
   const slug = (label: string) => `g-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
   return (
@@ -596,6 +622,7 @@ export function ScenesHome({
               New act
             </Button>
           )}
+          {searchButton}
           {settingsButton}
         </div>
       </header>

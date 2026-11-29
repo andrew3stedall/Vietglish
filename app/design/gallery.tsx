@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { sceneTitle } from "@/lib/history";
+import { HIT_END, HIT_START, sceneTitle, type SearchResult } from "@/lib/history";
 import { ScenesHome, type HomeOpen } from "../scenes-home";
 import { Translator } from "../translator";
 import { fixtures } from "./fixtures";
@@ -60,7 +60,10 @@ export function DesignGallery({ screen, act: actParam, scene: sceneParam }: { sc
     );
   }
 
-  const variants: Record<string, { acts: typeof acts; scenes: typeof scenes; filter?: string; archivedOpen?: boolean; open?: HomeOpen }> = {
+  const variants: Record<
+    string,
+    { acts: typeof acts; scenes: typeof scenes; filter?: string; archivedOpen?: boolean; open?: HomeOpen; search?: string }
+  > = {
     "first-run": { acts: [], scenes: [] },
     "act-new": { acts: [], scenes: [], open: "act-new" },
     home: { acts, scenes },
@@ -78,8 +81,30 @@ export function DesignGallery({ screen, act: actParam, scene: sceneParam }: { sc
     delete: { acts, scenes, open: "delete" },
     "act-edit": { acts, scenes, filter: actParam ?? "a1", open: "act-edit" },
     "app-settings": { acts, scenes, open: "settings" },
+    search: { acts, scenes, search: "market" },
+    "search-empty": { acts, scenes, search: "" },
   };
   const v = variants[screen] ?? variants.home;
+  // Sample search: each scene's last line stands in for its lines.
+  const search = async (q: string): Promise<SearchResult[]> => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    return scenes
+      .filter((s) => words.every((w) => `${s.title ?? ""} ${s.lastLine ?? ""}`.toLowerCase().includes(w)))
+      .map((s) => ({
+        scene: s,
+        titleMatch: words.every((w) => (s.title ?? "").toLowerCase().includes(w)),
+        hits: s.lastLine && words.every((w) => s.lastLine!.toLowerCase().includes(w))
+          ? [{
+              lineId: `${s.id}-l`,
+              seq: s.lineCount,
+              who: "them" as const,
+              speakerName: "Cô Lan",
+              heardAt: s.lastLineAt ?? s.createdAt,
+              snippet: s.lastLine.replace(new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi"), `${HIT_START}$1${HIT_END}`),
+            }]
+          : [],
+      }));
+  };
   const filterParam = new URLSearchParams(window.location.search).get("filter");
 
   return (
@@ -91,7 +116,8 @@ export function DesignGallery({ screen, act: actParam, scene: sceneParam }: { sc
       sceneHref={sceneHref}
       onStartScene={(id) => go(`screen=scene-new&demo=idle&act=${id}`)}
       settings={settings}
-      initial={{ filter: filterParam ?? v.filter, archivedOpen: v.archivedOpen, open: v.open }}
+      initial={{ filter: filterParam ?? v.filter, archivedOpen: v.archivedOpen, open: v.open, search: v.search }}
+      search={search}
     />
   );
 }

@@ -15,7 +15,18 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
-import type { Act, ActColor, AppSettings, LineInput, SavedLine, SavedSpeaker, SceneSummary, StoredSettings } from "./history";
+import type {
+  Act,
+  ActColor,
+  AppSettings,
+  LineInput,
+  SavedLine,
+  SavedSpeaker,
+  SceneSummary,
+  SearchHit,
+  SearchResult,
+  StoredSettings,
+} from "./history";
 
 export type { AppSettings, LineInput, SavedLine };
 
@@ -97,6 +108,27 @@ export const MIGRATIONS: string[] = [
     UPDATE acts SET last_activity_at = (SELECT max(last_line_at) FROM scenes WHERE act_id = acts.id)
      WHERE id = (SELECT act_id FROM scenes WHERE id = OLD.scene_id);
   END;
+  `,
+  // v2: full-text search over what was said and its translation. Diacritics are folded
+  // (remove_diacritics 2 covers every Latin letter, so "com" finds "cơm"); an external-content
+  // table kept in step with `lines` by triggers, filled from the lines already saved.
+  `
+  CREATE VIRTUAL TABLE lines_fts USING fts5(
+    source_text, translation,
+    content = 'lines', content_rowid = 'rowid',
+    tokenize = 'unicode61 remove_diacritics 2'
+  );
+  CREATE TRIGGER lines_fts_ai AFTER INSERT ON lines BEGIN
+    INSERT INTO lines_fts (rowid, source_text, translation) VALUES (NEW.rowid, NEW.source_text, NEW.translation);
+  END;
+  CREATE TRIGGER lines_fts_ad AFTER DELETE ON lines BEGIN
+    INSERT INTO lines_fts (lines_fts, rowid, source_text, translation) VALUES ('delete', OLD.rowid, OLD.source_text, OLD.translation);
+  END;
+  CREATE TRIGGER lines_fts_au AFTER UPDATE OF source_text, translation ON lines BEGIN
+    INSERT INTO lines_fts (lines_fts, rowid, source_text, translation) VALUES ('delete', OLD.rowid, OLD.source_text, OLD.translation);
+    INSERT INTO lines_fts (rowid, source_text, translation) VALUES (NEW.rowid, NEW.source_text, NEW.translation);
+  END;
+  INSERT INTO lines_fts (lines_fts) VALUES ('rebuild');
   `,
 ];
 
@@ -611,6 +643,71 @@ export function upsertLine(
 
 export function deleteLine(sceneId: string, lineId: string): boolean {
   return Number(db().prepare(`DELETE FROM lines WHERE id = ? AND scene_id = ?`).run(lineId, sceneId).changes) > 0;
+}
+
+// ---- search -------------------------------------------------------------------------------
+
+// Same as HIT_START / HIT_END in lib/history.ts (a value import would stop this file running under plain node).
+export const HIT_START = "\u0002";
+export const HIT_END = "\u0003";
+
+/** Fold case and diacritics the way the index does, for matching titles in JS. */
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+
+/** The words of a query as an FTS5 expression: every word must appear, each as a prefix. */
+export function ftsQuery(q: string): string | null {
+  const words = q.match(/[\p{L}\p{N}]+/gu)?.slice(0, 12) ?? [];
+  if (!words.length) return null;
+  return words.map((w) => `"${w.replace(/"/g, "")}"*`).join(" ");
+}
+
+/**
+ * Scenes whose lines (either language, accents ignored) or title contain every word of the query,
+ * best match first; title matches lead. Archived scenes are included. Up to 3 hits per scene.
+ */
+export function search(q: string, limit = 50): SearchResult[] {
+  const expr = ftsQuery(q);
+  if (!expr) return [];
+  const rows = db()
+    .prepare(
+      `SELECT l.id, l.scene_id, l.seq, l.who, l.speaker_name, l.heard_at,
+              snippet(lines_fts, -1, ?, ?, '…', 12) AS snip, bm25(lines_fts) AS rank
+         FROM lines_fts JOIN lines l ON l.rowid = lines_fts.rowid
+        WHERE lines_fts MATCH ?
+        ORDER BY rank LIMIT 500`,
+    )
+    .all(HIT_START, HIT_END, expr) as {
+    id: string;
+    scene_id: string;
+    seq: number;
+    who: "me" | "them";
+    speaker_name: string | null;
+    heard_at: number;
+    snip: string;
+  }[];
+  const hits = new Map<string, SearchHit[]>();
+  for (const r of rows) {
+    const list = hits.get(r.scene_id) ?? [];
+    if (!hits.has(r.scene_id)) hits.set(r.scene_id, list);
+    if (list.length < 3) {
+      list.push({ lineId: r.id, seq: r.seq, who: r.who, speakerName: r.speaker_name, heardAt: r.heard_at, snippet: r.snip });
+    }
+  }
+  const words = (q.match(/[\p{L}\p{N}]+/gu) ?? []).map(fold);
+  const titled = (db().prepare(`SELECT id, title FROM scenes WHERE title IS NOT NULL`).all() as { id: string; title: string }[])
+    .filter((s) => {
+      const t = fold(s.title);
+      return words.every((w) => t.includes(w));
+    })
+    .map((s) => s.id);
+  const order = [...new Set([...titled, ...hits.keys()])].slice(0, limit);
+  const out: SearchResult[] = [];
+  const get = db().prepare(`${SCENE_SELECT} WHERE s.id = ?`);
+  for (const id of order) {
+    const r = get.get(id) as SceneRow | undefined;
+    if (r) out.push({ scene: toScene(r), hits: (hits.get(id) ?? []).sort((a, b) => a.seq - b.seq), titleMatch: titled.includes(id) });
+  }
+  return out;
 }
 
 // ---- app settings ------------------------------------------------------------------------
