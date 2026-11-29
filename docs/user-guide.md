@@ -6,7 +6,7 @@ How to use Vietglish in a real conversation. Everything here applies to every la
 
 - An **act** is someone or somewhere you talk to, in one language: "Lan's family" in Vietnamese, "Dadi ji's house" in Hindi. It holds the **Who am I talking to?** note and **Only … + English**, and you can have several in the same language. The first screen asks you to create one.
 - A **scene** is one conversation in an act. Tap **New scene** on the first screen (it uses the act chip you've picked, or asks which act). Every line is saved as it's translated, with the time it was said, so you can leave and reopen a scene later and carry on: Claude picks up from its last lines.
-- The first screen (**Scenes**) lists every scene, newest first, grouped by date; tap an act chip to see only that act. Each scene's ••• menu has **Rename**, **Move to another act…** (same language only), **Archive** and **Delete…**. A scene is called after its first line until you rename it.
+- The first screen (**Scenes**) lists every scene, newest first, grouped by date; tap an act chip to see only that act. Each scene's ••• menu has **Rename**, **Move to another act…** (same language only), **Archive** and **Delete…**. A new scene is called after its first line. Once it has 6 lines across at least 2 speeches, or when you leave it, it names itself after what it's about ("Renting a motorbike"), unless you've renamed it; a scene of only greetings keeps its first line. Rename it any time; your name is never replaced.
 - **Archived:** scenes with no new lines for 30 days move to **Archived scenes** at the bottom of the list, and you can archive a scene or a whole act by hand. Nothing is deleted automatically, and adding a line to an archived scene brings it back.
 
 ## A scene

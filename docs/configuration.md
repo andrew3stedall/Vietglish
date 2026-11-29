@@ -17,6 +17,7 @@ All configuration is done with environment variables in `.env.local` at the proj
 | --- | --- | --- |
 | `ELEVENLABS_VOICE_ID` | none | Voice to select the first time the app opens, and the fallback for `/api/tts` if no voice is passed. After you pick a voice in the app, the saved choice wins. |
 | `ANTHROPIC_MODEL` | `claude-opus-5-5` | Claude model used for translation. See [Choosing a Claude model](#choosing-a-claude-model). |
+| `ANTHROPIC_TITLE_MODEL` | `claude-haiku-5-5` | Claude model that names scenes after what they're about. Its request turns thinking off, which Haiku 5.5 accepts at low effort; another model may reject that. |
 | `ANTHROPIC_EFFORT` | `low` | How much Claude thinks before answering: `low`, `medium` or `high`. Higher is slower and costs more. `low` is plenty for one sentence. |
 | `ELEVENLABS_STT_MODEL` | `scribe_v3_live` | Realtime speech-to-text model. `scribe_v2_realtime` is the previous one, and has no speaker labels. |
 | `ELEVENLABS_DIARIZE` | on | Set to `off` to turn off speaker labels (Speaker 1, Speaker 2…) on their side. Voice recognition needs them. |
@@ -85,5 +86,6 @@ Rough cost of one hour of steady conversation, from list prices as of November 2
 | ElevenLabs Scribe realtime | Billed per second while the mic is streaming | ~$0.22 / hour |
 | Claude | ~300 short translations | ~$2 (Opus 5.5) or ~$0.05 (Haiku 5.5) |
 | ElevenLabs voice | Only your lines, ~9,000 characters | ~$0.70 (`eleven_v4`), ~$0.35 (`eleven_v4_turbo`) |
+| Scene titles | At most 2 short Haiku 5.5 requests per scene | well under $0.001 per scene |
 
 The mic only streams after **Start translating** and while nothing is playing, so pause (⏸) when you're not using it. On an ElevenLabs subscription plan, usage comes out of your plan's credits instead of being billed in dollars.
