@@ -24,6 +24,7 @@ import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { languageByCode, relativeDay, type Act } from "@/lib/history";
 import { ActBadge } from "./act-badge";
+import { useFormSheet } from "./form-sheet";
 
 function Head({ title, description }: { title: string; description?: string }) {
   return (
@@ -57,15 +58,16 @@ export function RenameDialog({
 }) {
   const [value, setValue] = useState(title);
   const inputRef = useRef<HTMLInputElement>(null);
+  const sheet = useFormSheet(() => onOpenChange(false));
   useEffect(() => {
     if (open) setValue(source === "none" ? "" : title);
   }, [open, title, source]);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} presentation="auto">
+    <Dialog open={open} onOpenChange={onOpenChange} presentation="auto" {...sheet.dialog}>
       <DialogBackdrop className="dialog-backdrop" />
       {/* The name is the task, so it gets focus (UI SDK still skips the keyboard on touch). */}
-      <DialogContent className="dialog" initialFocus={() => inputRef.current}>
+      <DialogContent className="dialog" initialFocus={() => inputRef.current} {...sheet.content}>
         <Head title="Rename scene" />
         <form
           className="dialog-form"
