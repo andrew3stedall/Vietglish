@@ -1,5 +1,5 @@
 import { deleteScene, getScene, updateScene, type ScenePatch } from "@/lib/db";
-import { BadRequest, body, checkId, handle, notFound } from "@/lib/api";
+import { BadRequest, body, checkId, handle, notFound, parseSpeakers } from "@/lib/api";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,7 +14,8 @@ export function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
 
 /**
  * `title`: a new name (empty or null goes back to untitled). `archived`: true or false.
- * `actId`: move it to another active act in the same language.
+ * `actId`: move it to another active act in the same language. `speakers`: names, notes and
+ * numbers of their speakers, by speaker key (replaces the stored set).
  */
 export function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   return handle(async () => {
@@ -32,6 +33,7 @@ export function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
       patch.archived = b.archived;
     }
     if (b.actId !== undefined) patch.actId = checkId(b.actId, "actId");
+    if (b.speakers !== undefined) patch.speakers = parseSpeakers(b.speakers);
     return Response.json({ scene: updateScene(id, patch) });
   });
 }

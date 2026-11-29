@@ -75,6 +75,7 @@ import {
   type Act,
   type LineInput,
   type SavedLine,
+  type SavedSpeaker,
   type StoredSettings,
 } from "@/lib/history";
 import { createSceneStore, newId, saveSettings, withLegacySettings, type SceneStore } from "@/lib/client-store";
@@ -111,6 +112,8 @@ export type SceneData = {
   /** Already saved. A new scene is created on the server with its first line. */
   exists: boolean;
   lines: SavedLine[];
+  /** Their speakers as last saved: names, notes and numbers, by speaker key. */
+  speakers?: Record<string, SavedSpeaker>;
   settings: StoredSettings;
 };
 
@@ -340,6 +343,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
             if (byLine) {
               setActArchived(false);
               maybeTitleRef.current(s.lineCount);
+              saveSpeakersRef.current();
             }
           },
           onError: (msg) => setError(msg),
@@ -403,7 +407,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
       setReadEnglish(prefs.readEnglish);
       setHandsFree(prefs.handsFree);
     }
-    if (data?.lines.length) loadLines(data.lines);
+    if (data?.lines.length) loadLines(data.lines, data.speakers ?? {});
     const stopAudio = () => {
       playGeneration.current++;
       stopCurrent.current?.();
@@ -492,7 +496,8 @@ export function Translator({ language, scene, data }: { language: string; scene:
   const registerSpeaker = (key: string) => {
     const k = resolveSpeaker(key);
     if (speakersRef.current[k]) return k;
-    const n = Object.keys(speakersRef.current).length + 1;
+    // After the highest number so far: a reopened scene's speakers keep theirs.
+    const n = Math.max(0, ...Object.values(speakersRef.current).map((x) => x.n)) + 1;
     speakersRef.current = { ...speakersRef.current, [k]: { n } };
     setSpeakers(speakersRef.current);
     return k;
@@ -696,13 +701,15 @@ export function Translator({ language, scene, data }: { language: string; scene:
   };
 
   /** Reopening a scene: its lines become turns again, so they show and feed the translation context. */
-  const loadLines = (lines: SavedLine[]) => {
+  const loadLines = (lines: SavedLine[], saved: Record<string, SavedSpeaker>) => {
     const sp: Record<string, Speaker> = {};
     const loaded: Turn[] = lines.map((l) => {
       const key = l.who === "them" && l.speakerKey ? l.speakerKey : undefined;
       if (key && !sp[key]) {
+        // The scene's saved speakers keep their numbers and notes; older scenes go by the lines' labels.
         const named = l.speakerName && !/^Speaker \d+$/.test(l.speakerName) ? l.speakerName : undefined;
-        sp[key] = { n: Object.keys(sp).length + 1, name: named, personId: l.personId ?? undefined };
+        const n = Math.max(0, ...Object.values(sp).map((x) => x.n)) + 1;
+        sp[key] = saved[key] ? { ...saved[key] } : { n, name: named, personId: l.personId ?? undefined };
         loadedKeys.current.add(key);
       }
       lineIds.current.set(l.seq, l.id);
@@ -757,6 +764,37 @@ export function Translator({ language, scene, data }: { language: string; scene:
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turns, speakers, store]);
+
+  // Save their speakers (names, notes, numbers) with the scene, so a reopened scene still knows
+  // who Cô Lan is and what the user noted about her. Only speakers of lines already saved.
+  const savedSpeakersSig = useRef(JSON.stringify(data?.speakers ?? {}));
+  const saveSpeakersRef = useRef(() => {});
+  saveSpeakersRef.current = () => {
+    if (!store?.exists) return;
+    const out: Record<string, SavedSpeaker> = {};
+    for (const t of turnsRef.current) {
+      if (t.who !== "them" || !t.speaker || !savedSig.current.has(t.id)) continue;
+      const line = lineOf(t);
+      const k = resolveSpeaker(t.speaker);
+      const sp = speakersRef.current[k];
+      if (!line.speakerKey || !sp || out[line.speakerKey]) continue;
+      out[line.speakerKey] = {
+        n: sp.n,
+        ...(sp.name ? { name: sp.name } : {}),
+        ...(sp.notes ? { notes: sp.notes } : {}),
+        ...(sp.personId ? { personId: sp.personId } : {}),
+      };
+    }
+    const sig = JSON.stringify(out);
+    if (sig === savedSpeakersSig.current || !Object.keys(out).length) return;
+    savedSpeakersSig.current = sig;
+    store.patchScene({ speakers: out }).catch(() => {
+      if (savedSpeakersSig.current === sig) savedSpeakersSig.current = "";
+    });
+  };
+  useEffect(() => {
+    if (!loadingRef.current) saveSpeakersRef.current();
+  }, [speakers, turns]);
 
   /** Save an app-wide preference (voice, Read English, hands-free). */
   const persistSetting = (patch: Parameters<typeof saveSettings>[0]) => {

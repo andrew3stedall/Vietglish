@@ -21,7 +21,7 @@ export default async function ScenePage({ params }: Props) {
   const act = getAct(scene.actId);
   if (!act) notFound();
   const moveTargets = listActs().filter((a) => a.id !== act.id && a.language === act.language && a.archivedAt === null);
-  const { lines, ...summary } = scene;
+  const { lines, speakers, ...summary } = scene;
   return (
     <Translator
       // Keyed so opening another scene from here starts a fresh screen.
@@ -37,7 +37,7 @@ export default async function ScenePage({ params }: Props) {
         actArchived: act.archivedAt !== null,
         lineCount: summary.lineCount,
       }}
-      data={{ id: scene.id, exists: true, lines, settings: getSettings() }}
+      data={{ id: scene.id, exists: true, lines, speakers, settings: getSettings() }}
     />
   );
 }

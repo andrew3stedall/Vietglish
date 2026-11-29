@@ -2,7 +2,7 @@
 // /api/settings routes, plus a one-time import of settings the old screens kept in localStorage.
 
 import type { Language } from "./languages";
-import type { AppSettings, LineInput, SceneSummary, StoredSettings } from "./history";
+import type { AppSettings, LineInput, SavedSpeaker, SceneSummary, StoredSettings } from "./history";
 
 /** fetch a JSON route; throws with the route's `{ error }` message when it fails. */
 export async function api<T = unknown>(url: string, method = "GET", body?: unknown): Promise<T> {
@@ -130,7 +130,7 @@ export function createSceneStore(opts: {
           if (!/No such line/.test(err.message)) throw err;
         });
       }),
-    patchScene: (patch: { title?: string | null; archived?: boolean; actId?: string }) =>
+    patchScene: (patch: { title?: string | null; archived?: boolean; actId?: string; speakers?: Record<string, SavedSpeaker> }) =>
       run(async () => {
         if (!exists) {
           if (patch.title !== undefined) title = patch.title;

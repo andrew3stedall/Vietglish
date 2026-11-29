@@ -15,7 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync, backup as sqliteBackup } from "node:sqlite";
-import type { Act, ActColor, AppSettings, LineInput, SavedLine, SceneSummary, StoredSettings } from "./history";
+import type { Act, ActColor, AppSettings, LineInput, SavedLine, SavedSpeaker, SceneSummary, StoredSettings } from "./history";
 
 export type { AppSettings, LineInput, SavedLine };
 
@@ -429,8 +429,10 @@ export function listScenes(filter: { actId?: string; archived?: boolean } = {}):
   return (db().prepare(sql).all(...args) as SceneRow[]).map(toScene);
 }
 
-export function getScene(id: string): (SceneSummary & { lines: SavedLine[] }) | null {
-  const r = db().prepare(`${SCENE_SELECT} WHERE s.id = ?`).get(id) as SceneRow | undefined;
+export function getScene(
+  id: string,
+): (SceneSummary & { lines: SavedLine[]; speakers: Record<string, SavedSpeaker> }) | null {
+  const r = db().prepare(`${SCENE_SELECT} WHERE s.id = ?`).get(id) as (SceneRow & { speakers: string }) | undefined;
   if (!r) return null;
   const lines = (
     db()
@@ -440,10 +442,16 @@ export function getScene(id: string): (SceneSummary & { lines: SavedLine[] }) | 
       )
       .all(id) as LineRow[]
   ).map(toLine);
-  return { ...toScene(r), lines };
+  return { ...toScene(r), lines, speakers: JSON.parse(r.speakers) as Record<string, SavedSpeaker> };
 }
 
-export type ScenePatch = { title?: string | null; archived?: boolean; actId?: string };
+export type ScenePatch = {
+  title?: string | null;
+  archived?: boolean;
+  actId?: string;
+  /** Replaces the scene's speakers: their names, notes and numbers, by speaker key. */
+  speakers?: Record<string, SavedSpeaker>;
+};
 
 export function updateScene(id: string, patch: ScenePatch): SceneSummary {
   return tx((d) => {
@@ -456,6 +464,10 @@ export function updateScene(id: string, patch: ScenePatch): SceneSummary {
       // A rename is the user's: auto-titling never overwrites it. Clearing it goes back to untitled.
       const t = patch.title?.trim() || null;
       d.prepare(`UPDATE scenes SET title = ?, title_source = ?, updated_at = ? WHERE id = ?`).run(t, t ? "user" : "none", now, id);
+    }
+    if (patch.speakers !== undefined) {
+      // Speaker names are part of what was said, not an edit to the scene: updated_at stays.
+      d.prepare(`UPDATE scenes SET speakers = ? WHERE id = ?`).run(JSON.stringify(patch.speakers), id);
     }
     if (patch.archived === true && cur.archived_at === null) {
       d.prepare(`UPDATE scenes SET archived_at = ? WHERE id = ?`).run(now, id);

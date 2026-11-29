@@ -78,6 +78,16 @@ export type SavedLine = {
   heardAt: number;
 };
 
+/** One of their speakers in a saved scene, keyed by the speaker key its lines carry. */
+export type SavedSpeaker = {
+  /** "Speaker 2": the order they first spoke in. */
+  n: number;
+  name?: string;
+  /** What the user noted about them; sent with translations as context. */
+  notes?: string;
+  personId?: string;
+};
+
 /** What the browser sends to save a line: everything but the id, which is in the URL. */
 export type LineInput = Omit<SavedLine, "id">;
 
