@@ -15,6 +15,8 @@ export type DemoTurn = {
   error?: string;
   draft?: string;
   speaker?: string;
+  /** When it was heard (ms). */
+  at?: number;
 };
 
 export type DemoState = {
@@ -55,8 +57,14 @@ const lines = {
   vi: {
     elder: "Cô Lan",
     elderNotes: "girlfriend's aunt, call her cô, I'm cháu",
-    t1: ["Con ăn cơm chưa? Cô nấu canh chua đó.", "Have you eaten yet? I made sour soup."],
-    m1: ["Not yet, it smells amazing. Thank you so much!", "Dạ chưa ạ, thơm quá cô ơi. Cháu cảm ơn cô nhiều lắm!"],
+    t1: [
+      ["Con ăn cơm chưa?", "Have you eaten yet?"],
+      ["Cô nấu canh chua đó.", "I made sour soup."],
+    ],
+    m1: [
+      ["Not yet, it smells amazing.", "Dạ chưa ạ, thơm quá cô ơi."],
+      ["Thank you so much!", "Cháu cảm ơn cô nhiều lắm!"],
+    ],
     t2: ["Ngồi xuống đây đi, để chú lấy bia nha.", "Sit down here, I'll grab you a beer."],
     m2: ["Just a small one for me, I'm driving later.", "Dạ cho cháu một ít thôi ạ, lát nữa cháu còn lái xe."],
     live: ["Mai con có rảnh không, đi chợ với cô", "Are you free tomorrow? Come to the market with me"],
@@ -64,8 +72,14 @@ const lines = {
   hi: {
     elder: "Dadi ji",
     elderNotes: "partner's grandmother, call her Dadi ji; I'm a man",
-    t1: ["बेटा, खाना खाया? मैंने राजमा बनाया है।", "Have you eaten, dear? I made rajma."],
-    m1: ["Not yet, it smells amazing. Thank you so much!", "अभी नहीं, बहुत अच्छी खुशबू आ रही है। बहुत-बहुत शुक्रिया!"],
+    t1: [
+      ["बेटा, खाना खाया?", "Have you eaten, dear?"],
+      ["मैंने राजमा बनाया है।", "I made rajma."],
+    ],
+    m1: [
+      ["Not yet, it smells amazing.", "अभी नहीं, बहुत अच्छी खुशबू आ रही है।"],
+      ["Thank you so much!", "बहुत-बहुत शुक्रिया!"],
+    ],
     t2: ["यहाँ बैठो, मैं चाय लेकर आता हूँ।", "Sit here, I'll bring you some tea."],
     m2: ["Just a small cup for me, I'm driving later.", "मेरे लिए बस थोड़ी सी, मुझे बाद में गाड़ी चलानी है।"],
     live: ["कल फ्री हो क्या, मेरे साथ बाज़ार चलो", "Are you free tomorrow? Come to the market with me"],
@@ -94,7 +108,13 @@ export function demoState(name: string, lang: Language): DemoState | null {
     status: "done",
     speaker,
   });
-  const convo = [done(1, "them", l.t1, "1:speaker_0"), done(2, "me", l.m1)];
+  // Theirs and yours are one line per sentence; lines in a row from one person make a speech.
+  const convo = [
+    done(1, "them", l.t1[0], "1:speaker_0"),
+    done(11, "them", l.t1[1], "1:speaker_0"),
+    done(2, "me", l.m1[0]),
+    done(12, "me", l.m1[1]),
+  ];
 
   const base: DemoState = {
     on: true,
@@ -118,6 +138,26 @@ export function demoState(name: string, lang: Language): DemoState | null {
     ],
   };
 
+  const state = pick(name, base, l, convo, done);
+  if (!state) return null;
+  const now = Date.now();
+  const yesterday = new Date(now - 86_400_000);
+  yesterday.setHours(19, 42, 0, 0);
+  const minute = 60_000;
+  state.turns = state.turns.map((t, i) => ({
+    ...t,
+    at: t.id === 1 || t.id === 11 ? yesterday.getTime() + i * 20_000 : t.id === 2 || t.id === 12 ? yesterday.getTime() + minute + i * 20_000 : now - (12 - i) * minute,
+  }));
+  return state;
+}
+
+function pick(
+  name: string,
+  base: DemoState,
+  l: (typeof lines)["vi"] | (typeof lines)["hi"],
+  convo: DemoTurn[],
+  done: (id: number, who: "them" | "me", pair: readonly [string, string], speaker?: string) => DemoTurn,
+): DemoState | null {
   switch (name) {
     case "idle":
       return { ...base, on: false, micMode: null, turns: [], speakers: {} };
