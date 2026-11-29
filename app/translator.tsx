@@ -1,7 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, ArrowDown, AudioLines, Ear, Mic, Pause, Pencil, RotateCcw, Settings2, Square, Volume2, X } from "lucide-react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import {
+  AlertCircle,
+  Archive,
+  ArrowDown,
+  AudioLines,
+  ChevronLeft,
+  Ear,
+  Mic,
+  Pause,
+  Pencil,
+  RotateCcw,
+  Settings2,
+  SlidersHorizontal,
+  Square,
+  Volume2,
+  X,
+} from "lucide-react";
 import { Label } from "@ui-sdk/react/label";
 import { Progress, ProgressIndicator, ProgressTrack } from "@ui-sdk/react/progress";
 import { Button as ButtonPrimitive } from "@ui-sdk/react/button";
@@ -54,6 +70,24 @@ import {
   type SpeakerEdit,
 } from "./people";
 import { LanguageMenu } from "./language-menu";
+import { ActBadge } from "./act-badge";
+import { RenameDialog } from "./scene-dialogs";
+import { clockTime, dayLabel, daysAgo, fullTime, groupSpeeches, type Act } from "@/lib/history";
+
+/** When the translator is a saved scene: its title and act fill the header (see lib/history.ts). */
+export type SceneChrome = {
+  title: string;
+  titleSource: "none" | "auto" | "user";
+  act: Act;
+  /** Back to the list of scenes. */
+  backHref: string;
+  /** The act's settings (language, notes, "Only … + English"). */
+  actHref: string;
+  /** Open the rename dialog straight away (design previews). */
+  renaming?: boolean;
+  /** Open the scene settings straight away (design previews). */
+  settingsOpen?: boolean;
+};
 
 type Turn = {
   id: number;
@@ -68,6 +102,8 @@ type Turn = {
   speaker?: string;
   /** Hands-free: who said it isn't settled until the voice check at the end of the stretch of speech. */
   pending?: boolean;
+  /** When it was heard (ms, UTC). */
+  at?: number;
 };
 
 const SPEAKER_COLORS = 6;
@@ -201,8 +237,11 @@ function save(key: string, value: string) {
   }
 }
 
-export function Translator({ slug }: { slug: string }) {
+export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome }) {
   const lang = getLanguage(slug) ?? DEFAULT_LANGUAGE;
+  const [title, setTitle] = useState(scene ? { text: scene.title, source: scene.titleSource } : null);
+  const [renaming, setRenaming] = useState(scene?.renaming ?? false);
+  const [settingsOpen, setSettingsOpen] = useState(scene?.settingsOpen ?? false);
   const NOTES_KEY = notesKey(lang.slug);
   const [on, setOn] = useState(false);
   /** Started at least once on this screen: off reads "Paused" rather than "Ready". */
@@ -730,7 +769,7 @@ export function Translator({ slug }: { slug: string }) {
   /** Create a turn. `committed`: its words are final (false for a sentence put up while still talking). */
   const addTurn = (turn: Turn, committed: boolean) => {
     workRef.current.set(turn.id, { rev: 0, who: turn.who, committed, spoken: false, out: null });
-    setTurns((ts) => [...ts, turn]);
+    setTurns((ts) => [...ts, { ...turn, at: turn.at ?? Date.now() }]);
   };
 
   const removeTurns = (ids: number[]) => {
@@ -1087,28 +1126,82 @@ export function Translator({ slug }: { slug: string }) {
   const talkLabel = talking ? (tapped ? "Tap to translate" : "Release to translate") : "Talk in English";
   const lastDone = [...turns].reverse().find((t) => t.status === "done");
   const speakerOf = (t: Turn) => (t.speaker ? speakers[resolveSpeaker(t.speaker)] : undefined);
+  // Lines in a row from the same person make one speech, under one name and time.
+  const speeches = groupSpeeches(
+    turns,
+    (t) => (t.pending ? "pending" : t.who === "me" ? "me" : `them:${t.speaker ? resolveSpeaker(t.speaker) : ""}`),
+    (t) => t.at,
+  );
 
   return (
     <main className="app">
-      <header className="top">
-        <LanguageMenu current={lang} hasConversation={turns.length > 0} />
-        <Dialog presentation="auto">
-          <DialogTrigger className={buttonVariants({ variant: "outline", size: "icon" })} aria-label="Conversation settings">
+      <header className={cn("top", scene && "scene-top")}>
+        {scene && title ? (
+          <>
+            <a
+              href={scene.backHref}
+              className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "back no-underline")}
+              aria-label="All scenes"
+            >
+              <ChevronLeft aria-hidden />
+            </a>
+            <div className="scene-heading">
+              <h1 className="m-0 min-w-0">
+                <ButtonPrimitive
+                  className={cn("scene-name", title.source === "none" && "untitled")}
+                  aria-label={`${title.text}. Rename scene`}
+                  onClick={() => setRenaming(true)}
+                >
+                  <span>{title.text}</span>
+                  <Pencil aria-hidden />
+                </ButtonPrimitive>
+              </h1>
+              <p className="scene-meta">
+                <ActBadge act={scene.act} size="sm" />
+                <span className="scene-meta-act">{scene.act.name}</span>
+                <span aria-hidden>·</span>
+                <span className="whitespace-nowrap">{lang.name} ⇄ English</span>
+              </p>
+            </div>
+          </>
+        ) : (
+          <LanguageMenu current={lang} hasConversation={turns.length > 0} />
+        )}
+        <Dialog presentation="auto" open={settingsOpen} onOpenChange={setSettingsOpen}>
+          <DialogTrigger
+            className={buttonVariants({ variant: "outline", size: "icon" })}
+            aria-label={scene ? "Scene settings" : "Conversation settings"}
+          >
             <Settings2 aria-hidden />
           </DialogTrigger>
           <DialogBackdrop className="dialog-backdrop" />
           <DialogContent className="dialog" initialFocus="content">
             <div className="dialog-head">
               <div className="flex flex-col gap-1.5">
-                <DialogTitle className="dialog-title">Conversation settings</DialogTitle>
+                <DialogTitle className="dialog-title">{scene ? "Scene settings" : "Conversation settings"}</DialogTitle>
                 <DialogDescription className="dialog-desc">
-                  How your replies sound and who you&apos;re talking to.
+                  {scene
+                    ? "Your voice and read-aloud apply to every scene. Who you're talking to belongs to the act."
+                    : "How your replies sound and who you're talking to."}
                 </DialogDescription>
               </div>
               <DialogClose className={buttonVariants({ variant: "ghost", size: "icon" })} aria-label="Close settings">
                 <X aria-hidden />
               </DialogClose>
             </div>
+            {scene && (
+              <div className="act-row">
+                <ActBadge act={scene.act} />
+                <span className="act-row-text">
+                  <span className="setting-label">{scene.act.name}</span>
+                  <small>{lang.name} ⇄ English · notes and languages</small>
+                </span>
+                <a href={scene.actHref} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-11 no-underline")}>
+                  <SlidersHorizontal aria-hidden />
+                  Edit act
+                </a>
+              </div>
+            )}
             <Field className="field">
               <FieldLabel>Voice for your replies</FieldLabel>
               <Select
@@ -1148,6 +1241,8 @@ export function Translator({ slug }: { slug: string }) {
               </Switch>
               <FieldDescription>Also speak their words aloud once translated.</FieldDescription>
             </Field>
+            {!scene && (
+            <>
             <Field className="field switch-field">
               <FieldLabel>Only {lang.name} + English</FieldLabel>
               <Switch
@@ -1174,13 +1269,32 @@ export function Translator({ slug }: { slug: string }) {
               />
               <FieldDescription>Helps the translator choose the right pronouns and politeness.</FieldDescription>
             </Field>
+            </>
+            )}
             {(myVoice || people.length > 0) && (
               <div className="settings-section">
                 <MyVoiceStatus voice={myVoice} onForget={forgetMyVoice} />
                 <SavedPeople people={people} onForget={forgetPerson} />
               </div>
             )}
-            {turns.length > 0 && (
+            {scene && (
+              <div className="settings-section scene-actions">
+                <Button variant="outline" className="self-start" onClick={() => setSettingsOpen(false)}>
+                  <Archive aria-hidden />
+                  Archive scene
+                </Button>
+                <ConfirmButton
+                  title={`Delete “${title?.text}”?`}
+                  description="Every line in this scene is deleted, and this can't be undone. Archive it instead to keep it out of the way."
+                  confirm="Delete scene"
+                  onConfirm={() => setSettingsOpen(false)}
+                  className="h-11 self-start"
+                >
+                  Delete scene
+                </ConfirmButton>
+              </div>
+            )}
+            {!scene && turns.length > 0 && (
               <div className="settings-section">
                 <ConfirmButton
                   title="Clear this conversation?"
@@ -1200,6 +1314,16 @@ export function Translator({ slug }: { slug: string }) {
           </DialogContent>
         </Dialog>
       </header>
+
+      {scene && title && (
+        <RenameDialog
+          open={renaming}
+          onOpenChange={setRenaming}
+          title={title.text}
+          automatic={title.source !== "user"}
+          onSave={(t) => setTitle(t ? { text: t, source: "user" } : { text: scene.title, source: "none" })}
+        />
+      )}
 
       <SpeakerDialog
         speakerKey={editing ? resolveSpeaker(editing) : null}
@@ -1240,92 +1364,123 @@ export function Translator({ slug }: { slug: string }) {
                 )}
               </div>
             )}
-            {turns.map((t) => {
-              const sp = speakerOf(t);
-              const playing = playingId === t.id;
-              const readingThis = reading?.id === t.id && t.status === "done";
-              const mainLang = t.who === "them" ? "en" : lang.code;
-              const sourceLang = t.who === "them" ? lang.code : "en";
+            {speeches.map((g, gi) => {
+              const first = g[0];
+              const prev = gi > 0 ? speeches[gi - 1][speeches[gi - 1].length - 1] : undefined;
+              const newDay = first.at !== undefined && (prev?.at === undefined || daysAgo(prev.at, first.at) !== 0);
+              const sp = speakerOf(first);
               return (
-                <article key={t.id} className={`turn ${t.who}`}>
-                  <div className="turn-head">
-                    {t.pending ? (
-                      <span className="who">Someone</span>
-                    ) : t.who === "me" ? (
-                      <span className="who">You</span>
-                    ) : sp ? (
-                      <ButtonPrimitive
-                        className={`speaker spk-${(sp.n - 1) % SPEAKER_COLORS}`}
-                        aria-label={
-                          sp.name
-                            ? `${sp.name}${sp.auto ? ", recognised by voice" : ""}. Edit speaker`
-                            : `Speaker ${sp.n}. Name this speaker`
-                        }
-                        onClick={() => setEditing(resolveSpeaker(t.speaker!))}
-                      >
-                        {sp.auto && <AudioLines aria-hidden />}
-                        <span className="speaker-name">{sp.name || `Speaker ${sp.n}`}</span>
-                        <Pencil aria-hidden />
-                      </ButtonPrimitive>
-                    ) : (
-                      <span className="who">Them</span>
-                    )}
-                    {t.status === "translating" && (
-                      <span className="phase translating">
-                        <Progress value={null} className="phase-progress" aria-hidden>
-                          <ProgressTrack>
-                            <ProgressIndicator />
-                          </ProgressTrack>
-                        </Progress>
-                        Translating…
-                      </span>
-                    )}
-                    {t.who === "me" && t.status === "done" && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className={cn("turn-play", playing && "playing")}
-                        onClick={() => {
-                          unlockAudio();
-                          interruptPlayback();
-                          if (!playing) speakTheirs(t.translation, t.id);
-                        }}
-                      >
-                        {playing ? <Square aria-hidden /> : <Volume2 aria-hidden />}
-                        {playing ? "Stop" : "Play again"}
-                      </Button>
-                    )}
-                  </div>
-                  {t.status === "error" ? (
-                    <div className="turn-error">
-                      <strong>Couldn&apos;t translate this.</strong>
-                      <small>{t.error}</small>
-                    </div>
-                  ) : t.status === "translating" && t.draft && t.translation.length < t.draft.length ? (
-                    <p className="main draft" lang={mainLang}>
-                      {t.draft}
+                <Fragment key={first.id}>
+                  {newDay && (
+                    <p className="day-sep" role="separator">
+                      <span>{dayLabel(first.at!, Date.now())}</span>
                     </p>
-                  ) : t.translation ? (
-                    <p className={cn("main", readingThis && "reading")} lang={mainLang}>
-                      {readingThis ? <ReadAlong text={t.translation} char={reading.char} /> : t.translation}
-                    </p>
-                  ) : null}
-                  {/* Until the translation arrives, what was said is the thing to read. */}
-                  <p
-                    className={t.status === "translating" && !t.translation && !t.draft ? "main" : "source"}
-                    lang={sourceLang}
-                  >
-                    {t.source}
-                  </p>
-                  {t.status === "error" ? (
-                    <div className="turn-foot">
-                      <Button variant="outline" size="sm" className="h-11" onClick={() => retryTurn(t)}>
-                        <RotateCcw aria-hidden />
-                        Try again
-                      </Button>
+                  )}
+                  <section className={`speech ${first.who}`}>
+                    <div className="speech-head">
+                      {first.pending ? (
+                        <span className="who">Someone</span>
+                      ) : first.who === "me" ? (
+                        <span className="who">You</span>
+                      ) : sp ? (
+                        <ButtonPrimitive
+                          className={`speaker spk-${(sp.n - 1) % SPEAKER_COLORS}`}
+                          aria-label={
+                            sp.name
+                              ? `${sp.name}${sp.auto ? ", recognised by voice" : ""}. Edit speaker`
+                              : `Speaker ${sp.n}. Name this speaker`
+                          }
+                          onClick={() => setEditing(resolveSpeaker(first.speaker!))}
+                        >
+                          {sp.auto && <AudioLines aria-hidden />}
+                          <span className="speaker-name">{sp.name || `Speaker ${sp.n}`}</span>
+                          <Pencil aria-hidden />
+                        </ButtonPrimitive>
+                      ) : (
+                        <span className="who">Them</span>
+                      )}
+                      {first.at !== undefined && (
+                        <time className="speech-time" dateTime={new Date(first.at).toISOString()} title={fullTime(first.at)}>
+                          {clockTime(first.at)}
+                        </time>
+                      )}
                     </div>
-                  ) : null}
-                </article>
+                    {g.map((t) => {
+                      const playing = playingId === t.id;
+                      const readingThis = reading?.id === t.id && t.status === "done";
+                      const mainLang = t.who === "them" ? "en" : lang.code;
+                      const sourceLang = t.who === "them" ? lang.code : "en";
+                      const hasHead = t.status === "translating" || (t.who === "me" && t.status === "done");
+                      return (
+                        <article
+                          key={t.id}
+                          className={`turn line ${t.who}`}
+                          title={t.at !== undefined ? fullTime(t.at) : undefined}
+                        >
+                          {hasHead && (
+                            <div className="line-head">
+                              {t.status === "translating" && (
+                                <span className="phase translating">
+                                  <Progress value={null} className="phase-progress" aria-hidden>
+                                    <ProgressTrack>
+                                      <ProgressIndicator />
+                                    </ProgressTrack>
+                                  </Progress>
+                                  Translating…
+                                </span>
+                              )}
+                              {t.who === "me" && t.status === "done" && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className={cn("turn-play", playing && "playing")}
+                                  aria-label={playing ? "Stop" : `Play again: ${t.translation}`}
+                                  onClick={() => {
+                                    unlockAudio();
+                                    interruptPlayback();
+                                    if (!playing) speakTheirs(t.translation, t.id);
+                                  }}
+                                >
+                                  {playing ? <Square aria-hidden /> : <Volume2 aria-hidden />}
+                                  {playing ? "Stop" : "Play"}
+                                </Button>
+                              )}
+                            </div>
+                          )}
+                          {t.status === "error" ? (
+                            <div className="turn-error">
+                              <strong>Couldn&apos;t translate this.</strong>
+                              <small>{t.error}</small>
+                            </div>
+                          ) : t.status === "translating" && t.draft && t.translation.length < t.draft.length ? (
+                            <p className="main draft" lang={mainLang}>
+                              {t.draft}
+                            </p>
+                          ) : t.translation ? (
+                            <p className={cn("main", readingThis && "reading")} lang={mainLang}>
+                              {readingThis ? <ReadAlong text={t.translation} char={reading.char} /> : t.translation}
+                            </p>
+                          ) : null}
+                          {/* Until the translation arrives, what was said is the thing to read. */}
+                          <p
+                            className={t.status === "translating" && !t.translation && !t.draft ? "main" : "source"}
+                            lang={sourceLang}
+                          >
+                            {t.source}
+                          </p>
+                          {t.status === "error" ? (
+                            <div className="turn-foot">
+                              <Button variant="outline" size="sm" className="h-11" onClick={() => retryTurn(t)}>
+                                <RotateCcw aria-hidden />
+                                Try again
+                              </Button>
+                            </div>
+                          ) : null}
+                        </article>
+                      );
+                    })}
+                  </section>
+                </Fragment>
               );
             })}
             {heard && (
