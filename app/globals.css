@@ -211,8 +211,6 @@ body {
   height: 100%;
   border-radius: 12px;
   /* Lines fade under the header rather than being cut in half. */
-  mask-image: linear-gradient(to bottom, transparent, #000 36px);
-  scroll-padding-top: 40px;
 }
 .transcript [data-slot="scroll-area-viewport"]:focus-visible {
   outline: 3px solid var(--brand);
@@ -224,7 +222,7 @@ body {
   justify-content: flex-end;
   gap: 12px;
   min-height: 100%;
-  padding: 36px 16px 16px;
+  padding: 16px;
 }
 .jump {
   position: absolute;
@@ -1094,7 +1092,7 @@ body {
   font-size: 0.9rem;
   color: var(--muted);
 }
-.act-card-meta { flex-wrap: nowrap; min-width: 0; }
+.act-card-meta { min-width: 0; }
 .act-card-meta > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .act-card-notes {
   display: -webkit-box;
@@ -1352,8 +1350,16 @@ body {
   .speech { max-width: 92%; }
 }
 
-.archived-act { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
-.archived-act .act-card { margin-top: 0; }
+/* An archived act and its scenes read as one card. */
+.archived-act {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.archived-act .act-card { margin-top: 0; border: 0; border-radius: 0; }
+.archived-act .scene-list { border: 0; border-top: 1px solid var(--line); border-radius: 0; }
 
 /* toasts */
 .toasts[data-slot="toast-region"] { --toast-width: min(420px, calc(100vw - 32px)); }
@@ -1433,6 +1439,9 @@ body {
   .dialog .confirm-actions > :not(.spacer) { flex: none; }
   /* Act card buttons drop their words on a phone (the name keeps its line); aria-labels still name them. */
   .act-card { padding: 12px 14px; }
+  /* The act card's Edit drops its word on a phone so the meta line fits; its aria-label names it. */
+  .act-card-top .btn-label { display: none; }
+  .act-card-top .act-edit { width: 44px; padding: 0; }
   .backup-row { flex-direction: column; align-items: flex-start; }
   .act-card-top .act-badge-lg { width: 44px; height: 44px; font-size: 1.35rem; }
 }
@@ -1443,15 +1452,7 @@ body {
 .scene-scroll { padding-bottom: 32px; }
 .act-card-actions { display: flex; gap: 10px; }
 
-/* Archived acts: a compact chip that stays in view beside the scrolling act names. */
-.act-filter { display: flex; align-items: center; }
-.act-filter-scroll { flex: 1; min-width: 0; }
-.chip-archived { margin-right: 16px; padding: 0 14px; }
-@media (min-width: 640px) {
-  /* On desktop everything fits: the archive chip simply follows the acts. */
-  .act-filter { flex-wrap: wrap; }
-  .act-filter-scroll { flex: 0 1 auto; padding-right: 8px; }
-}
+
 .archived-act .act-card .act-badge { filter: grayscale(0.7); }
 /* Connecting and reconnecting are in progress, not idle. */
 .status.warn { background: light-dark(#fdf0d5, #33290f); color: light-dark(#7a4d00, #f2c55c); }
@@ -1485,4 +1486,11 @@ body {
   .dock > [role="alert"] { max-width: 520px; width: 100%; margin: 0 auto; }
   /* Toasts line up with the content column, not the far corner. */
   .toasts[data-slot="toast-region"] { left: 50%; right: auto; translate: -50% 0; }
+}
+.scene-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
 }

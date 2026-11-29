@@ -395,6 +395,11 @@ export function ScenesHome({
     // Under Today or Yesterday the heading already says the day: show the time instead.
     const time = groupLabel === "Today" || groupLabel === "Yesterday" ? clockTime(t) : listTime(t, now);
     // An untitled scene is called after its first line; don't repeat it underneath.
+    const timeEl = (
+      <time className="scene-time" dateTime={new Date(t).toISOString()} title={fullTime(t)}>
+        {time}
+      </time>
+    );
     const preview = !s.title && s.lastLine === s.firstLine ? plural(s.lineCount, "line") : (s.lastLine ?? "No lines yet");
     return (
       <li key={s.id} className={cn("scene-row", archivedRow && "dim")}>
@@ -402,21 +407,25 @@ export function ScenesHome({
           <ActBadge act={act} />
           {/* Like a mail list: who and when on top, then the title and the last line, each with the full width. */}
           <span className="scene-text">
-            <span className="scene-meta-row">
-              {!filterAct && !archivedView ? (
-                <span className="scene-act">
-                  {act.name}
-                  <LangCode code={act.language} className="ml-1.5" />
-                  <span className="sr-only">, {languageByCode(act.language)?.name}</span>
+            {!filterAct && !archivedView ? (
+              <>
+                <span className="scene-meta-row">
+                  <span className="scene-act">
+                    {act.name}
+                    <LangCode code={act.language} className="ml-1.5" />
+                    <span className="sr-only">, {languageByCode(act.language)?.name}</span>
+                  </span>
+                  {timeEl}
                 </span>
-              ) : (
-                <span />
-              )}
-              <time className="scene-time" dateTime={new Date(t).toISOString()} title={fullTime(t)}>
-                {time}
-              </time>
-            </span>
-            <span className={cn("scene-title", !s.title && "untitled")}>{title}</span>
+                <span className={cn("scene-title", !s.title && "untitled")}>{title}</span>
+              </>
+            ) : (
+              // One act already: no act line, so the time sits beside the title.
+              <span className="scene-title-row">
+                <span className={cn("scene-title", !s.title && "untitled")}>{title}</span>
+                {timeEl}
+              </span>
+            )}
             <span className="scene-sub">{preview}</span>
           </span>
         </a>
@@ -522,18 +531,14 @@ export function ScenesHome({
                 {a.name}
               </Toggle>
             ))}
+            {archivedActs.length > 0 && (
+              <Toggle value="archived-acts" className="chip chip-archived">
+                <Archive aria-hidden />
+                Archived acts <span className="count">{archivedActs.length}</span>
+              </Toggle>
+            )}
           </ToggleGroup>
         </div>
-        {archivedActs.length > 0 && (
-          <Toggle
-            pressed={archivedView}
-            onPressedChange={(on) => setFilter(on ? "archived-acts" : "all")}
-            className="chip chip-archived"
-          >
-            <Archive aria-hidden />
-            Archived <span className="count">{archivedActs.length}</span>
-          </Toggle>
-        )}
       </nav>
 
       <div className="scene-scroll">
@@ -557,7 +562,7 @@ export function ScenesHome({
                 onClick={() => setDialog({ kind: "act-edit", actId: filterAct.id })}
               >
                 <Pencil aria-hidden />
-                Edit
+                <span className="btn-label">Edit</span>
               </Button>
               <Menu
                 onAction={(v) => {
