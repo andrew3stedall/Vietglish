@@ -62,10 +62,11 @@ These are set in code ([`lib/scribe.ts`](../lib/scribe.ts)), not environment var
 | Audio format | 16 kHz mono PCM (`pcm_16000`) | Scribe's default. The browser's mic is resampled in an audio worklet. |
 | Chunk size | 100 ms | Small enough for live partial text. |
 | Commit strategy | `vad` | Scribe decides a sentence has ended when there's a pause. |
+| Conversation pause | 0.7 s | Scribe can commit speech between replies and assign speaker labels sooner. Push-to-talk uses the provider's default. |
 | Language | The act's language (`vi`, `hi`…) normally, `en` while the button is held, auto-detect in hands-free. With the act's **Only … + English** on, `secondary_languages` narrows detection to that language and English. | See [Architecture → Listening modes](architecture.md#listening-modes). |
 | Buffer while connecting | up to 15 s | Audio captured before a connection is ready is queued, not lost. |
 
-Scribe also accepts VAD tuning parameters (`vad_silence_threshold_secs`, `vad_threshold`, `min_speech_duration_ms`, `min_silence_duration_ms`). The app leaves them at ElevenLabs' defaults, which aren't documented. If sentences are cut too early or finish too slowly, add them to the query string in `Session.connect()` in `lib/scribe.ts`.
+Other VAD settings use ElevenLabs' defaults. Adjust `vad_silence_threshold_secs` in `Session.connect()` if speech is cut too early or commits too slowly.
 
 ## Where settings live
 

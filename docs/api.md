@@ -50,6 +50,8 @@ Source: [`app/api/translate/route.ts`](../app/api/translate/route.ts)
 
 `200` with `Content-Type: text/plain; charset=utf-8`. The body is the translation, streamed as it's generated, with nothing else in it.
 
+With `Accept: application/x-ndjson`, the response contains one JSON object per line. Each object contains the `translation` so far. The final object may also contain an English `note` about unclear speech or recognition. The app displays the note separately and uses only `translation` for playback.
+
 If the model declines the request even after the fallback, the stream ends with whatever text came before. That is usually nothing. The server logs `translation refused` with the details.
 
 If the connection to Anthropic fails partway through, the stream is aborted with an error. The browser shows that turn as failed.

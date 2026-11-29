@@ -21,7 +21,7 @@
 //
 // Their sessions run with diarize=true. Scribe then sends a diarized_transcript (words with
 // speaker_id) for every commit. A commit can hold several people talking back to back, so it
-// is split into one final per speaker run.
+// is split into speaker runs before it is delivered to the screen.
 
 import type { Language } from "./languages";
 
@@ -29,26 +29,30 @@ export type Mode = "them" | "en" | "auto";
 /** "them": their language. "en": English (you). */
 export type SpokenLang = "them" | "en";
 
-export type FinalMeta = {
+export type Segment = {
   /** Unique per WebSocket session; speaker ids only mean something within one session. */
   session: number;
+  segment: number;
+  mode: Mode;
+};
+
+export type FinalMeta = Segment & {
   /** Scribe's speaker id (e.g. "speaker_1"), or null if unknown. */
   speaker: string | null;
   /** This speaker's audio for this text (16 kHz mono PCM), when it could be cut out. */
   audio: Int16Array | null;
-  /** The session's mode. "en" means the talk button was held, so it was certainly you. */
-  mode: Mode;
-  /** The last final of its commit (a commit with several speakers arrives as one final per speaker). */
-  last: boolean;
 };
 
+export type Final = { text: string; lang: SpokenLang; meta: FinalMeta };
+
 type Handlers = {
-  onFinal: (text: string, lang: SpokenLang, meta: FinalMeta) => void;
-  onInterim: (text: string, lang: SpokenLang | null) => void;
+  onFinal: (runs: Final[], segment: Segment) => void;
+  onInterim: (text: string, lang: SpokenLang, segment: Segment) => void;
   onError: (message: string) => void;
   onActive: (mode: Mode | null) => void;
   /** A stretch of speech was finalised; its finals follow (after speaker labels, if diarizing). */
-  onCommitted?: (mode: Mode) => void;
+  onCommitted: (text: string, lang: SpokenLang, segment: Segment) => void;
+  onClosed: (session: number) => void;
   /** Scribe decided two speaker ids are the same person. */
   onSpeakersMerged?: (session: number, from: string, to: string) => void;
 };
@@ -144,7 +148,7 @@ type Token = { token: string; model: string; diarize?: boolean; at: number };
 type Word = { text?: string; type?: string; speaker_id?: string | null; start?: number; end?: number };
 type Run = { speaker: string | null; words: string[]; start: number; end: number };
 
-/** Groups words into consecutive same-speaker runs; a lone word inside a sentence sticks to its neighbour. */
+/** Groups words into consecutive same-speaker runs, smoothing isolated label changes within a sentence. */
 function speakerRuns(words: Word[]): { speaker: string | null; text: string; start: number; end: number }[] {
   const runs: Run[] = [];
   for (const w of words) {
@@ -163,10 +167,12 @@ function speakerRuns(words: Word[]): { speaker: string | null; text: string; sta
   }
   // Absorb one-word blips mid-sentence (diarization jitter at boundaries).
   const out: Run[] = [];
-  for (const r of runs) {
+  for (const [i, r] of runs.entries()) {
     const prev = out[out.length - 1];
     const prevOpen = prev && !/[.?!…]$/.test(prev.words[prev.words.length - 1]);
-    if (prev && (prev.speaker === r.speaker || (r.words.length === 1 && prevOpen))) {
+    const blip = r.words.length === 1 && prevOpen && runs[i + 1]?.speaker === prev.speaker &&
+      !/[.?!…]$/.test(r.words[0]) && r.start - prev.end < 0.15 && runs[i + 1].start - r.end < 0.15;
+    if (prev && (prev.speaker === r.speaker || blip)) {
       prev.words.push(...r.words);
       prev.start = Math.min(prev.start, r.start);
       prev.end = Math.max(prev.end, r.end);
@@ -218,6 +224,7 @@ type Pending = {
   words?: Word[]; // from diarized_transcript
   tsWords?: Word[]; // from committed_transcript_with_timestamps (auto mode): timings without speakers
   timer?: ReturnType<typeof setTimeout>;
+  timedOut?: boolean;
 };
 
 class Session {
@@ -242,6 +249,8 @@ class Session {
   private pending = new Map<number, Pending>();
   private nextSegment = 0;
   private lastSegment = -1;
+  private lastEmitted = -1;
+  private flushSegment = -1;
 
   constructor(
     readonly mode: Mode,
@@ -279,6 +288,7 @@ class Session {
       audio_format: `pcm_${SAMPLE_RATE}`,
       commit_strategy: "vad",
     });
+    if (this.mode !== "en") q.set("vad_silence_threshold_secs", "0.7");
     // Speaker labels for their side. Only scribe_v3_live supports it; other models reject the socket.
     this.diarize = this.mode !== "en" && tok.diarize !== false && tok.model.startsWith("scribe_v3");
     if (this.diarize) q.set("diarize", "true");
@@ -320,7 +330,7 @@ class Session {
   }
 
   private onMessage(raw: unknown) {
-    if (typeof raw !== "string") return;
+    if (this.closed || typeof raw !== "string") return;
     let msg: {
       message_type?: string;
       text?: string;
@@ -338,31 +348,36 @@ class Session {
     }
     const type = msg.message_type;
     if (type === "partial_transcript") {
-      const t = (msg.text ?? "").trim();
-      this.h.onInterim(t, t ? this.lang(t, msg.language_code) : null);
+      const t = clean(msg.text);
+      if (t && !this.quiet) this.h.onInterim(t, this.lang(t, msg.language_code), this.segment(this.nextSegment));
     } else if (type === "committed_transcript") {
       const seg = msg.segment_index ?? this.nextSegment;
+      if (seg <= this.lastSegment) return;
       this.nextSegment = seg + 1;
       this.lastSegment = seg;
       const p = this.slot(seg);
       p.text = clean(msg.text);
       p.needsLang = this.mode === "auto";
-      this.h.onCommitted?.(this.mode);
-      this.h.onInterim("", null);
-      this.tryEmit(seg);
+      this.h.onCommitted(p.text, this.lang(p.text, msg.language_code), this.segment(seg));
+      p.timer = setTimeout(() => {
+        p.timedOut = true;
+        this.emitReady();
+      }, DIARIZE_WAIT_MS);
+      this.emitReady();
     } else if (type === "committed_transcript_with_timestamps" && this.mode === "auto") {
       // Carries the language tag; it has no segment_index, and arrives after its committed_transcript.
       const seg = msg.segment_index ?? this.lastSegment;
+      if (seg <= this.lastEmitted) return;
       const p = this.slot(seg);
-      p.text = clean(msg.text);
+      p.text ??= clean(msg.text);
       p.code = msg.language_code;
       p.tsWords = msg.words;
       p.needsLang = false;
-      this.tryEmit(seg);
+      this.emitReady();
     } else if (type === "diarized_transcript") {
-      if (typeof msg.segment_index !== "number") return;
+      if (typeof msg.segment_index !== "number" || msg.segment_index <= this.lastEmitted) return;
       this.slot(msg.segment_index).words = msg.words ?? [];
-      this.tryEmit(msg.segment_index);
+      this.emitReady();
     } else if (type === "speakers_merged") {
       if (msg.from_speaker_id && msg.to_speaker_id) {
         this.h.onSpeakersMerged?.(this.id, msg.from_speaker_id, msg.to_speaker_id);
@@ -385,49 +400,44 @@ class Session {
     return p;
   }
 
-  /** Emit a commit once its text (and language, and speakers if diarizing) are in, or the wait runs out. */
-  private tryEmit(seg: number, force = false) {
-    const p = this.pending.get(seg);
-    if (!p || p.text === undefined) return;
-    if (!force && p.needsLang) return;
-    if (!force && this.diarize && !p.words) {
-      p.timer ??= setTimeout(() => this.tryEmit(seg, true), DIARIZE_WAIT_MS);
-      return;
-    }
-    if (p.timer) clearTimeout(p.timer);
-    this.pending.delete(seg);
-    this.emit(p);
-    if (this.finishing && !this.pending.size) this.close();
+  private segment(segment: number): Segment {
+    return { session: this.id, segment, mode: this.mode };
   }
 
-  private emit(p: Pending) {
-    const text = p.text;
-    if (!text) return;
-    const runs = p.words?.length ? speakerRuns(p.words) : [];
-    if (runs.length <= 1) {
-      const r = runs[0];
-      this.h.onFinal(text, this.lang(text, p.code), {
-        session: this.id,
-        speaker: r?.speaker ?? null,
-        audio: r ? this.clip(r.start, r.end) : this.wholeClip(p),
-        mode: this.mode,
-        last: true,
-      });
-      this.lastCut = this.recEnd;
-      return;
+  /** Keep commits in speech order even when labels for a later commit arrive first. */
+  private emitReady() {
+    for (const seg of [...this.pending.keys()].sort((a, b) => a - b)) {
+      const p = this.pending.get(seg)!;
+      if (seg > this.lastSegment || p.text === undefined) break;
+      if (p.text && !p.timedOut && (p.needsLang || (this.diarize && !p.words))) break;
+      this.emit(seg, p);
     }
+    if (this.flushSegment >= 0 && this.lastEmitted >= this.flushSegment) this.close();
+  }
+
+  private emit(seg: number, p: Pending) {
+    if (p.timer) clearTimeout(p.timer);
+    this.pending.delete(seg);
+    if (seg > this.lastSegment) return;
+    this.lastEmitted = seg;
+    const segment = this.segment(seg);
+    const text = p.text;
+    if (!text) return this.h.onFinal([], segment);
+    const runs = p.words?.length ? speakerRuns(p.words) : [];
     const said = runs.map((r) => ({ ...r, text: clean(r.text) })).filter((r) => r.text);
-    said.forEach((r, i) => {
-      // With several people in one commit, Scribe's single language tag can't cover all of them.
-      const lang = this.mode === "auto" ? pickLang(this.language, null, r.text) : this.mode;
-      this.h.onFinal(r.text, lang, {
-        session: this.id,
-        speaker: r.speaker,
-        audio: this.clip(r.start, r.end),
-        mode: this.mode,
-        last: i === said.length - 1,
-      });
-    });
+    if (said.length <= 1) {
+      const r = said[0];
+      this.h.onFinal([{ text, lang: this.lang(text, p.code), meta: {
+        ...segment, speaker: r?.speaker ?? null, audio: r ? this.clip(r.start, r.end) : this.wholeClip(p),
+      } }], segment);
+    } else {
+      this.h.onFinal(said.map((r) => ({
+        text: r.text,
+        // A single language tag cannot cover several speakers.
+        lang: this.mode === "auto" ? pickLang(this.language, null, r.text) : this.mode,
+        meta: { ...segment, speaker: r.speaker, audio: this.clip(r.start, r.end) },
+      })), segment);
+    }
     this.lastCut = this.recEnd;
   }
 
@@ -472,10 +482,7 @@ class Session {
 
   private flushPending() {
     for (const seg of [...this.pending.keys()].sort((a, b) => a - b)) {
-      const p = this.pending.get(seg)!;
-      if (p.timer) clearTimeout(p.timer);
-      this.pending.delete(seg);
-      this.emit(p);
+      this.emit(seg, this.pending.get(seg)!);
     }
   }
 
@@ -518,6 +525,7 @@ class Session {
 
   private commitAndClose() {
     if (!this.sentAudio) return this.close();
+    this.flushSegment = this.nextSegment;
     // A short burst of silence carrying commit=true forces the last sentence out.
     this.sendNow(new Int16Array(SAMPLE_RATE / 10).buffer, true);
     setTimeout(() => this.close(), 2500); // in case the commit never comes back
@@ -540,6 +548,7 @@ class Session {
     this.closed = true;
     if (!first) return;
     this.flushPending();
+    this.h.onClosed(this.id);
     this.onDead(this);
   }
 }

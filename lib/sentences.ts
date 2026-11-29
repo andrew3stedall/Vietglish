@@ -59,11 +59,28 @@ export type Claim = {
   absorbed: number[];
 };
 
+/** Match the next final sentence to a bubble in the same stretch of speech. */
+export function claimSentence(bubbles: Locked[], sentence: string): Claim | null {
+  const first = bubbles.shift();
+  if (!first) return null;
+  const whole = norm(sentence);
+  const head = norm(first.text);
+  const absorbed: number[] = [];
+  if (head && whole.startsWith(`${head} `)) {
+    let rest = whole.slice(head.length + 1);
+    while (bubbles[0] && rest) {
+      const next = norm(bubbles[0].text);
+      if (!next || (rest !== next && !rest.startsWith(`${next} `))) break;
+      rest = rest.slice(next.length).trimStart();
+      absorbed.push(bubbles.shift()!.id);
+    }
+  }
+  return { id: first.id, changed: whole !== head, absorbed };
+}
+
 export class SentenceTracker {
   /** Bubbles of the stretch being spoken, in order. */
   private locked: Locked[] = [];
-  /** Bubbles of finalised stretches, waiting for their finals. */
-  private committing: Locked[] = [];
   /** The finished sentences in the previous partial transcript. */
   private prevDone: string[] = [];
   private last = "";
@@ -96,42 +113,7 @@ export class SentenceTracker {
     this.locked.push({ id, text });
   }
 
-  /** The stretch was finalised: its bubbles wait for its finals, and the next stretch starts afresh. */
-  commit() {
-    this.committing.push(...this.locked);
-    this.locked = [];
-    this.prevDone = [];
-    this.last = "";
-  }
-
-  /** A sentence of a finalised stretch, in order: the bubble already up for it, if any. */
-  claim(sentence: string): Claim | null {
-    const first = this.committing.shift();
-    if (!first) return null;
-    const whole = norm(sentence);
-    const head = norm(first.text);
-    const absorbed: number[] = [];
-    if (whole !== head && whole.startsWith(head)) {
-      let rest = whole.slice(head.length).trim();
-      while (this.committing[0] && rest && rest.startsWith(norm(this.committing[0].text))) {
-        rest = rest.slice(norm(this.committing[0].text).length).trim();
-        absorbed.push(this.committing.shift()!.id);
-      }
-    }
-    return { id: first.id, changed: whole !== head, absorbed };
-  }
-
-  /** After a finalised stretch's last final: bubbles that matched no sentence in it. */
-  leftovers(): Locked[] {
-    const out = this.committing;
-    this.committing = [];
-    return out;
-  }
-
-  clear() {
-    this.locked = [];
-    this.committing = [];
-    this.prevDone = [];
-    this.last = "";
+  bubbles(): Locked[] {
+    return [...this.locked];
   }
 }

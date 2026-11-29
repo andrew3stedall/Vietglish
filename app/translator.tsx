@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Archive,
@@ -46,10 +46,10 @@ import {
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
-import { ScribeListener, micSupported, type FinalMeta, type Mode, type SpokenLang } from "@/lib/scribe";
+import { ScribeListener, micSupported, type Final, type FinalMeta, type Mode, type Segment, type SpokenLang } from "@/lib/scribe";
 import { playSpeech, unlockAudio } from "@/lib/speech-out";
-import { SentenceTracker, norm, splitSentences } from "@/lib/sentences";
-import type { ContextLine, Direction } from "@/lib/prompt";
+import { SentenceTracker, claimSentence, norm, splitSentences, type Locked } from "@/lib/sentences";
+import type { ContextLine, Direction, TranslationResult } from "@/lib/prompt";
 import { DEFAULT_LANGUAGE, languageByCode } from "@/lib/languages";
 import {
   SpeakerDialog,
@@ -133,6 +133,12 @@ type Turn = {
   pending?: boolean;
   /** When it was heard (ms, UTC). */
   at?: number;
+  /** Orders bubbles by when their stretch of speech started. */
+  order?: number;
+  /** Still being said: shown, but not saved. */
+  live?: boolean;
+  /** Interpreter note: recognition doubts and the like, kept out of the translation. */
+  note?: string;
 };
 
 const SPEAKER_COLORS = 6;
@@ -148,18 +154,25 @@ type DraftJob = {
   settled: boolean;
   failed: boolean;
   ctrl: AbortController;
-  promise: Promise<string>;
+  promise: Promise<TranslationResult>;
   /** Where its text goes as it streams: the live bubble, or the turn that took it over. */
   sink: ((soFar: string) => void) | null;
 };
 
 type DraftState = {
   jobs: DraftJob[]; // the last few requests, newest last; only the newest can still be running
-  shown: string; // what the live bubble currently shows
-  shownDir: Direction | null;
+  shown: { src: string; text: string; dir: Direction } | null;
   pending: { text: string; dir: Direction } | null; // newest interim text waiting for a draft
   startedAt: number;
   timer: ReturnType<typeof setTimeout> | null;
+};
+
+type Speech = {
+  order: number;
+  generation: number;
+  tracker: SentenceTracker;
+  draft: DraftState;
+  live: (Locked & { dir: Direction }) | null;
 };
 
 /**
@@ -167,7 +180,14 @@ type DraftState = {
  * of the old words still streaming can't overwrite the new one. `committed`: its words are final (a
  * sentence put up while they're still talking isn't, yet). `out`: its finished translation.
  */
-type TurnWork = { rev: number; who: "them" | "me"; committed: boolean; spoken: boolean; out: string | null };
+type TurnWork = {
+  rev: number;
+  who: "them" | "me";
+  committed: boolean;
+  spoken: boolean;
+  out: string | null;
+  cancel?: () => void;
+};
 
 /** The word being read aloud in a turn: an index into its translation. */
 type Reading = { id: number; char: number };
@@ -183,8 +203,7 @@ type Decided = { who: "them" | "me"; voice: VoiceResult | null; sent: boolean };
 
 const emptyDraft = (): DraftState => ({
   jobs: [],
-  shown: "",
-  shownDir: null,
+  shown: null,
   pending: null,
   startedAt: 0,
   timer: null,
@@ -192,6 +211,8 @@ const emptyDraft = (): DraftState => ({
 
 /** The direction to translate a transcript in, from the language it was heard in. */
 const dirOf = (lang: SpokenLang): Direction => (lang === "en" ? "from-en" : "to-en");
+const whoOf = (lang: SpokenLang) => (lang === "en" ? "me" : "them");
+const segmentKey = ({ session, segment }: Segment) => `${session}:${segment}`;
 
 /** A translation being read aloud: words already spoken, the one being spoken, and the ones to come. */
 function ReadAlong({ text, char }: { text: string; char: number }) {
@@ -214,15 +235,15 @@ function ReadAlong({ text, char }: { text: string; char: number }) {
   return <>{out}</>;
 }
 
-/** POST to /api/translate and stream the text back, calling onText with everything received so far. */
+/** Stream translated speech and receive any interpreter note with the finished text. */
 async function streamTranslation(
   body: { lang: string; text: string; direction: Direction; context: ContextLine[]; notes: string; partial?: boolean },
   onText: (soFar: string) => void,
   signal?: AbortSignal,
-): Promise<string> {
+): Promise<TranslationResult> {
   const res = await fetch("/api/translate", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
     body: JSON.stringify(body),
     signal,
   });
@@ -232,14 +253,22 @@ async function streamTranslation(
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
-  let out = "";
+  let buffer = "";
+  let result: TranslationResult = { translation: "" };
   for (;;) {
     const { done, value } = await reader.read();
+    buffer += decoder.decode(value, { stream: !done });
+    const lines = buffer.split("\n");
+    buffer = done ? "" : lines.pop()!;
+    for (const line of lines) {
+      if (!line) continue;
+      const next = JSON.parse(line) as TranslationResult;
+      if (next.translation !== result.translation) onText(next.translation);
+      result = next;
+    }
     if (done) break;
-    out += decoder.decode(value, { stream: true });
-    onText(out);
   }
-  return (out + decoder.decode()).trim();
+  return result;
 }
 
 type Voice = { id: string; name: string; category: string };
@@ -281,9 +310,6 @@ export function Translator({ language, scene, data }: { language: string; scene:
   /** The turn whose translation is playing, if it's one of yours. */
   const [playingId, setPlayingId] = useState<number | null>(null);
   const [micMode, setMicMode] = useState<Mode | null>(null);
-  const [heard, setHeard] = useState<{ text: string; lang: SpokenLang | null } | null>(null);
-  /** Live translation of what's being said right now, either way round. */
-  const [draft, setDraft] = useState<{ text: string; dir: Direction } | null>(null);
   const [reading, setReading] = useState<Reading | null>(null);
   const [speakers, setSpeakers] = useState<Record<string, Speaker>>({});
   const [people, setPeople] = useState<Person[]>([]);
@@ -297,6 +323,9 @@ export function Translator({ language, scene, data }: { language: string; scene:
   const [error, setError] = useState<string | null>(null);
   const [supported, setSupported] = useState(true);
 
+  const transcriptRef = useRef<HTMLDivElement>(null);
+  const bubblePositions = useRef(new Map<HTMLElement, { top: number; height: number; motion?: Animation }>());
+
   const turnsRef = useRef<Turn[]>([]);
   const voiceIdRef = useRef<string | null>(null);
   const notesRef = useRef("");
@@ -306,11 +335,9 @@ export function Translator({ language, scene, data }: { language: string; scene:
   const playGeneration = useRef(0);
   const stopCurrent = useRef<(() => void) | null>(null);
   const nextId = useRef(1);
-  const draftRef = useRef<DraftState>(emptyDraft());
+  const speechesRef = useRef(new Map<string, Speech>());
   // Per-turn bookkeeping, by turn id (see TurnWork).
   const workRef = useRef(new Map<number, TurnWork>());
-  // Which of their sentences already have a bubble (see lib/sentences.ts).
-  const sentencesRef = useRef(new SentenceTracker());
   const micModeRef = useRef<Mode | null>(null);
   const talkingRef = useRef(false);
   const speakersRef = useRef<Record<string, Speaker>>({});
@@ -320,7 +347,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
   const myVoiceRef = useRef<MyVoice | null>(null);
   // Hands-free: speaker keys whose voice has been settled as you (true) or not you (false).
   const meKeysRef = useRef<Record<string, boolean>>({});
-  // Finished sentences are added in the order they were heard, even if a voice check is slow.
+  // Settle voice checks in speech order so a later check can't trigger playback first.
   const turnQueue = useRef<Promise<void>>(Promise.resolve());
   // Bumped on every pause, so translations still in flight don't start playing afterwards.
   const pauseCount = useRef(0);
@@ -402,6 +429,52 @@ export function Translator({ language, scene, data }: { language: string; scene:
   speakersRef.current = speakers;
   myVoiceRef.current = myVoice;
 
+  useLayoutEffect(() => {
+    const content = transcriptRef.current;
+    const viewport = content?.parentElement;
+    const follow = viewport?.closest(".transcript")?.hasAttribute("data-sticking");
+    const previous = bubblePositions.current;
+    const current = new Map<HTMLElement, { top: number; height: number; motion?: Animation }>();
+    bubblePositions.current = current;
+    if (!content || !viewport || !follow || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      previous.forEach(({ motion }) => motion?.cancel());
+      return;
+    }
+    // Measure where the bubbles will be after the scroll area follows the new bottom.
+    const bottom = Math.max(0, content.offsetHeight - viewport.clientHeight);
+    // Lines sit inside speech sections, so measure from the content box (offsets ignore running transforms).
+    const pageTop = (el: HTMLElement) => {
+      let y = 0;
+      for (let at: HTMLElement | null = el; at; at = at.offsetParent as HTMLElement | null) y += at.offsetTop;
+      return y;
+    };
+    const origin = pageTop(content);
+    const nodes = content.querySelectorAll<HTMLElement>("[data-flip]");
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const node = nodes[i];
+      const top = pageTop(node) - origin - bottom;
+      const height = node.offsetHeight;
+      if (top + height < -viewport.clientHeight) break;
+      current.set(node, { top, height });
+    }
+    for (const [node, position] of current) {
+      const old = previous.get(node);
+      if (!old || old.top === position.top) {
+        position.motion = old?.motion;
+        continue;
+      }
+      const transform = old.motion?.playState === "running" ? getComputedStyle(node).transform : "none";
+      const offset = transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
+      old.motion?.cancel();
+      // Let the active line resize in place while older bubbles make room for it.
+      if (old.height !== position.height) continue;
+      position.motion = node.animate(
+        [{ transform: `translateY(${old.top + offset - position.top}px)` }, { transform: "translateY(0)" }],
+        { duration: 170, easing: "ease-out" },
+      );
+    }
+  }, [turns]);
+
   // ---- setup -------------------------------------------------------------
   useEffect(() => {
     setSupported(micSupported());
@@ -436,11 +509,13 @@ export function Translator({ language, scene, data }: { language: string; scene:
         setSpeaking(d.speaking);
         setPlayingId(d.playingId);
         setMicMode(d.micMode);
-        setHeard(d.heard);
-        setDraft(d.draft ? { text: d.draft, dir: dirOf(d.heard?.lang === "en" ? "en" : "them") } : null);
         setReading(d.reading);
-        nextId.current = d.turns.length + 1;
-        setTurns(d.turns);
+        const id = Math.max(0, ...d.turns.map((t) => t.id)) + 1;
+        nextId.current = id + 1;
+        setTurns(d.heard ? [...d.turns, {
+          id, who: whoOf(d.heard.lang ?? "them"), source: d.heard.text, translation: d.draft,
+          status: "translating", live: true, pending: d.micMode === "auto",
+        }] : d.turns);
         setEditing(d.editing);
         setError(d.error);
       });
@@ -830,13 +905,12 @@ export function Translator({ language, scene, data }: { language: string; scene:
   // While anyone is still talking (them, or you holding the button), keep translating the partial
   // transcript so it can be read as it's said, and corrected as the transcript firms up. One request
   // at a time: when it finishes, the newest partial (if it changed) gets the next one.
-  const resetDraft = useCallback(() => {
-    const d = draftRef.current;
+  const resetDraft = (speech: Speech) => {
+    const d = speech.draft;
     for (const j of d.jobs) if (!j.settled) j.ctrl.abort();
     if (d.timer) clearTimeout(d.timer);
-    draftRef.current = emptyDraft();
-    setDraft(null);
-  }, []);
+    speech.draft = emptyDraft();
+  };
 
   const startDraftJob = (text: string, dir: Direction): DraftJob => {
     const ctrl = new AbortController();
@@ -850,7 +924,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
       ctrl.signal,
     ).then(
       (out) => {
-        job.out = out;
+        job.out = out.translation;
         job.settled = true;
         return out;
       },
@@ -862,8 +936,8 @@ export function Translator({ language, scene, data }: { language: string; scene:
     return job;
   };
 
-  const pumpDraft = useCallback(() => {
-    const d = draftRef.current;
+  const pumpDraft = (speech: Speech) => {
+    const d = speech.draft;
     const p = d.pending;
     const newest = d.jobs[d.jobs.length - 1];
     if (!p || d.timer || (newest && !newest.settled)) return;
@@ -875,7 +949,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
     if (wait > 0) {
       d.timer = setTimeout(() => {
         d.timer = null;
-        if (draftRef.current === d) pumpDraft();
+        if (speech.draft === d) pumpDraft(speech);
       }, wait);
       return;
     }
@@ -885,39 +959,30 @@ export function Translator({ language, scene, data }: { language: string; scene:
     d.jobs = [...d.jobs.slice(-2), job];
     // Keep showing the previous draft until the new one is at least as long, so the text doesn't flicker.
     const show = (t: string, force = false) => {
-      if (draftRef.current !== d || d.jobs[d.jobs.length - 1] !== job) return;
-      if (force || d.shownDir !== job.dir || t.length >= d.shown.length) {
-        d.shown = t;
-        d.shownDir = job.dir;
-        setDraft({ text: t, dir: job.dir });
+      if (speech.draft !== d || d.jobs.at(-1) !== job || speech.live?.dir !== job.dir) return;
+      if (force || !d.shown || t.length >= d.shown.text.length) {
+        d.shown = { src: job.src, text: t, dir: job.dir };
+        updateTurn(speech.live.id, { translation: t });
       }
     };
     job.sink = (t) => show(t);
     job.promise
       .then(
-        (out) => show(out, true),
+        (out) => show(out.translation, true),
         () => {
           /* aborted or failed: a draft is best-effort, the final translation reports errors */
         },
       )
       .finally(() => {
-        if (draftRef.current === d) pumpDraft();
+        if (speech.draft === d) pumpDraft(speech);
       });
-  }, [lang.code]);
+  };
 
-  const requestDraft = useCallback(
-    (text: string, dir: Direction) => {
-      draftRef.current.pending = { text, dir };
-      pumpDraft();
-    },
-    [pumpDraft],
-  );
-
-  /** Detach a live draft made from exactly these words (and this way round, if given) so a turn can take it over. */
-  const claimDraft = (text: string, dir?: Direction): DraftJob | null => {
-    const d = draftRef.current;
+  /** Detach a draft made from these words so the finished bubble can take it over. */
+  const claimDraft = (speech: Speech, text: string, dir: Direction): DraftJob | null => {
+    const d = speech.draft;
     const job =
-      [...d.jobs].reverse().find((j) => !j.failed && (!dir || j.dir === dir) && norm(j.src) === norm(text)) ?? null;
+      [...d.jobs].reverse().find((j) => !j.failed && j.dir === dir && norm(j.src) === norm(text)) ?? null;
     if (job) {
       job.sink = null;
       d.jobs = d.jobs.filter((j) => j !== job); // so resetDraft doesn't abort it
@@ -1007,28 +1072,43 @@ export function Translator({ language, scene, data }: { language: string; scene:
   }, []);
 
   // ---- turns: translating and speaking ------------------------------------
-  /** Create a turn. `committed`: its words are final (false for a sentence put up while still talking). */
-  const addTurn = (turn: Turn, committed: boolean) => {
-    workRef.current.set(turn.id, { rev: 0, who: turn.who, committed, spoken: false, out: null });
-    setTurns((ts) => [...ts, { ...turn, at: turn.at ?? Date.now() }]);
+  /** Keep bubbles in the order speech started, even when late labels split an earlier stretch. */
+  const putTurn = (next: Turn) => {
+    setTurns((ts) => {
+      const old = ts.find((t) => t.id === next.id);
+      // A line is dated from when it started being said, not when its words settled.
+      const turn = { ...next, at: next.at ?? old?.at ?? Date.now() };
+      if (old) return ts.map((t) => (t.id === turn.id ? turn : t));
+      const i = ts.findIndex((t) => (t.order ?? t.id) > (turn.order ?? turn.id));
+      return i < 0 ? [...ts, turn] : [...ts.slice(0, i), turn, ...ts.slice(i)];
+    });
+  };
+
+  const addTurn = (turn: Turn, spoken: boolean) => {
+    workRef.current.set(turn.id, { rev: 0, who: turn.who, committed: false, spoken, out: null });
+    putTurn(turn);
+  };
+
+  const stopTurn = (id: number) => {
+    const work = workRef.current.get(id);
+    if (!work) return;
+    work.rev++;
+    work.cancel?.();
+    workRef.current.delete(id);
   };
 
   const removeTurns = (ids: number[]) => {
     if (!ids.length) return;
-    for (const id of ids) {
-      const w = workRef.current.get(id);
-      if (w) w.rev++; // a translation still streaming for it stops landing
-      workRef.current.delete(id);
-    }
+    for (const id of ids) stopTurn(id);
     setTurns((ts) => ts.filter((t) => !ids.includes(t.id)));
   };
 
   /** Let a turn take over a live draft (finished or still streaming); it becomes the turn's translation. */
-  function adoptDraft(job: DraftJob, onText: (soFar: string) => void): Promise<string> {
+  function adoptDraft(job: DraftJob, onText: (soFar: string) => void): Promise<TranslationResult> {
     job.sink = onText;
     if (job.out) onText(job.out);
     return job.promise.then((out) => {
-      if (!out) throw new Error("Empty draft");
+      if (!out.translation && !out.note) throw new Error("Empty draft");
       return out;
     });
   }
@@ -1038,6 +1118,12 @@ export function Translator({ language, scene, data }: { language: string; scene:
     const w = workRef.current.get(id);
     if (!w) return;
     const rev = ++w.rev;
+    w.cancel?.();
+    const ctrl = new AbortController();
+    w.cancel = () => {
+      ctrl.abort();
+      if (job && !job.settled) job.ctrl.abort();
+    };
     w.out = null;
     const session = pauseCount.current;
     const direction: Direction = w.who === "them" ? "to-en" : "from-en";
@@ -1045,19 +1131,22 @@ export function Translator({ language, scene, data }: { language: string; scene:
       if (w.rev === rev) updateTurn(id, { translation: soFar });
     };
     const fresh = () =>
-      streamTranslation({ lang: lang.code, text, direction, context: contextFor(id), notes: notesRef.current }, onText);
+      streamTranslation({ lang: lang.code, text, direction, context: contextFor(id), notes: notesRef.current }, onText, ctrl.signal);
     // If the draft fails, translate the sentence afresh.
     (job ? adoptDraft(job, onText).catch(fresh) : fresh())
-      .then((out) => {
+      .then(({ translation, note }) => {
         if (w.rev !== rev) return; // its words changed meanwhile
-        updateTurn(id, { translation: out, status: "done", draft: undefined });
-        w.out = out;
+        w.cancel = undefined;
+        updateTurn(id, { translation, note, status: "done", draft: undefined });
+        w.out = translation;
         // Paused while it was translating: keep the text, don't start talking.
         if (session !== pauseCount.current) w.spoken = true;
         speakWhenDue(id);
       })
       .catch((err: Error) => {
-        if (w.rev === rev) updateTurn(id, { status: "error", error: err.message });
+        if (w.rev !== rev) return;
+        w.cancel = undefined;
+        updateTurn(id, { status: "error", error: err.message });
       });
   }
 
@@ -1071,6 +1160,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
               source: text,
               status: "translating",
               error: undefined,
+              note: undefined,
               translation: "",
               draft: keepOld ? t.translation || t.draft : undefined,
             }
@@ -1098,132 +1188,173 @@ export function Translator({ language, scene, data }: { language: string; scene:
     const w = workRef.current.get(t.id);
     if (w) w.spoken = false;
     else workRef.current.set(t.id, { rev: 0, who: t.who, committed: true, spoken: false, out: null });
-    updateTurn(t.id, { status: "translating", error: undefined, translation: "" });
+    updateTurn(t.id, { status: "translating", error: undefined, note: undefined, translation: "" });
     runTurn(t.id, t.source);
   };
 
-  // ---- their speech, one sentence at a time (see lib/sentences.ts) --------
-  /** Give a finished sentence of theirs its own bubble while they keep talking. */
-  const lockSentence = (text: string) => {
-    const id = nextId.current++;
-    const job = claimDraft(text, "to-en");
-    // The live draft covered this sentence and the start of the next: start it again on just the rest.
-    resetDraft();
-    const pending = micModeRef.current === "auto" && !!myVoiceRef.current?.ready;
-    addTurn({ id, who: "them", source: text, translation: job?.out ?? "", status: "translating", pending }, false);
-    sentencesRef.current.add(id, text);
-    runTurn(id, text, job);
-  };
-
-  const handleInterim = (text: string, lang: SpokenLang | null) => {
-    if (!text || !lang) {
-      setHeard(null);
-      return;
-    }
-    if (lang === "en" || talkingRef.current) {
-      // Your words: one bubble when you finish.
-      setHeard({ text, lang });
-      requestDraft(text, dirOf(lang));
-      return;
-    }
-    const u = sentencesRef.current.update(text);
-    if (!u) return;
-    if (u.reopen.length) {
-      removeTurns(u.reopen.map((l) => l.id));
-      resetDraft();
-    }
-    for (const l of u.revise) retranslate(l.id, l.text, true);
-    for (const sentence of u.lock) lockSentence(sentence);
-    setHeard({ text: u.rest, lang });
-    requestDraft(u.rest, dirOf(lang));
-  };
-
-  const handleCommitted = (mode: Mode) => {
-    if (mode !== "en") sentencesRef.current.commit();
-  };
-
   // ---- speech in ---------------------------------------------------------
-  const handleFinal = useCallback(
-    (text: string, lang: SpokenLang, meta: FinalMeta) => {
-      // Anything said while holding the button is you: it teaches the app your voice.
-      if (meta.mode === "en" && meta.audio) learnMyVoice(meta.audio);
-      const dir = dirOf(lang);
-      // What the live bubble was showing, to keep on screen until the translation catches up.
-      const d = draftRef.current;
-      const newest = d.jobs[d.jobs.length - 1];
-      const shown = { src: newest?.src ?? "", text: d.shown, dir: d.shownDir };
-      // Their last sentence can land just after you press the talk button: leave your live draft alone.
-      const otherSide = (d.pending?.dir ?? newest?.dir ?? dir) !== dir;
+  const speechFor = (segment: Segment) => {
+    const key = segmentKey(segment);
+    let speech = speechesRef.current.get(key);
+    if (!speech) {
+      speech = {
+        order: nextId.current,
+        generation: pauseCount.current,
+        tracker: new SentenceTracker(),
+        draft: emptyDraft(),
+        live: null,
+      };
+      speechesRef.current.set(key, speech);
+    }
+    return speech;
+  };
 
-      // Theirs: one bubble per sentence, reusing the bubbles put up while it was said. Yours (talk
-      // button): one bubble per stretch, as before. A sentence with no bubble yet takes over a live
-      // draft made from exactly its words, if there is one, so it needn't be translated again.
-      const theirs = meta.mode !== "en";
-      const slots = (theirs ? splitSentences(text) : [text]).map((s) => {
-        const claim = theirs ? sentencesRef.current.claim(s) : null;
-        return { text: s, claim, id: claim?.id ?? nextId.current++, job: claim ? null : claimDraft(s) };
+  const showInterim = (speech: Speech, text: string, lang: SpokenLang, mode: Mode, live: boolean) => {
+    const dir = dirOf(lang);
+    if (!speech.live || speech.live.dir !== dir) {
+      const id = speech.live?.id ?? nextId.current++;
+      resetDraft(speech);
+      speech.live = { id, text, dir };
+      // Hands-free speaker identification comes with the committed audio.
+      putTurn({
+        id, order: speech.order, who: whoOf(lang), source: text, translation: "",
+        status: "translating", live, pending: mode === "auto",
       });
-      removeTurns(slots.flatMap((s) => s.claim?.absorbed ?? []));
-      if (theirs && meta.last) {
-        // Bubbles left over had no sentence in the final transcript.
-        removeTurns(sentencesRef.current.leftovers().map((l) => l.id));
-      }
-      if (!otherSide) {
-        resetDraft();
-        setHeard(null);
-      }
+    } else {
+      speech.live.text = text;
+      updateTurn(speech.live.id, { source: text, live });
+    }
+    if (!live) return;
+    speech.draft.pending = { text, dir };
+    pumpDraft(speech);
+  };
 
+  const handleInterim = (text: string, lang: SpokenLang, segment: Segment) => {
+    const speech = speechFor(segment);
+    if (segment.mode === "en") {
+      showInterim(speech, text, lang, segment.mode, true);
+      return;
+    }
+    const update = speech.tracker.update(text);
+    if (!update) return;
+    const [reopened, ...discarded] = update.reopen;
+    if (reopened) {
+      removeTurns([...discarded.map((l) => l.id), ...(speech.live ? [speech.live.id] : [])]);
+      stopTurn(reopened.id);
+      resetDraft(speech);
+      speech.live = { ...reopened, dir: dirOf(lang) };
+      updateTurn(reopened.id, {
+        live: true, status: "translating", translation: "", draft: undefined,
+        error: undefined, note: undefined,
+      });
+    }
+    for (const line of update.revise) retranslate(line.id, line.text, true);
+    for (const sentence of update.lock) {
+      const id = speech.live?.id ?? nextId.current++;
+      const job = claimDraft(speech, sentence, dirOf(lang));
+      resetDraft(speech);
+      speech.live = null;
+      addTurn({
+        id, order: speech.order, who: whoOf(lang), source: sentence, translation: job?.out ?? "",
+        status: "translating", pending: segment.mode === "auto",
+      }, false);
+      speech.tracker.add(id, sentence);
+      runTurn(id, sentence, job);
+    }
+    showInterim(speech, update.rest, lang, segment.mode, true);
+  };
+
+  const handleCommitted = (text: string, lang: SpokenLang, segment: Segment) => {
+    if (!text) return;
+    const speech = speechFor(segment);
+    // The speaker labels can arrive after the next person has started talking.
+    // Keep this bubble and its in-flight translation attached to the old segment.
+    speech.draft.pending = null;
+    if (speech.live) updateTurn(speech.live.id, { live: false });
+    else showInterim(speech, text, lang, segment.mode, false);
+  };
+
+  const handleFinal = (runs: Final[], segment: Segment) => {
+    const key = segmentKey(segment);
+    const speech = speechesRef.current.get(key);
+    if (!speech) return;
+    speechesRef.current.delete(key);
+    const bubbles = speech.tracker.bubbles();
+    if (speech.live) bubbles.push(speech.live);
+
+    for (const { text, lang, meta } of runs) {
+      if (meta.mode === "en" && meta.audio) learnMyVoice(meta.audio);
+      const guess = whoOf(lang);
+      const dir = dirOf(lang);
       const voiceCheck = meta.mode === "auto" && !!myVoiceRef.current?.ready;
-      const guess = lang === "them" ? "them" : "me";
-      // Put new sentences on screen now, so they stay in order with whatever is said next.
-      slots.forEach((s, i) => {
-        if (s.claim) return;
-        const carried =
-          i === slots.length - 1 && !s.job && shown.dir === dir && shown.text && norm(s.text).startsWith(norm(shown.src))
+      const sentences = meta.mode === "en" ? [text] : splitSentences(text);
+      const slots = sentences.map((source) => {
+        const claim = claimSentence(bubbles, source);
+        removeTurns(claim?.absorbed ?? []);
+        const id = claim?.id ?? nextId.current++;
+        const work = workRef.current.get(id);
+        const spoken = speech.generation !== pauseCount.current;
+
+        if (work) {
+          const sameSide = work.who === guess;
+          work.who = guess;
+          work.spoken = spoken;
+          updateTurn(id, { source, who: guess, pending: voiceCheck });
+          if (claim?.changed || !sameSide) retranslate(id, source, sameSide);
+        } else {
+          const job = claimDraft(speech, source, dir);
+          const shown = speech.draft.shown;
+          const carried = id === speech.live?.id && shown?.dir === dir &&
+            (norm(source) === norm(shown.src) || norm(source).startsWith(norm(shown.src) + " "))
             ? shown.text
             : undefined;
-        const early = s.job && s.job.dir === dir ? s.job.out : "";
-        addTurn(
-          { id: s.id, who: guess, source: s.text, translation: early, status: "translating", draft: carried, pending: voiceCheck },
-          true,
-        );
+          addTurn({
+            id, order: speech.order, who: guess, source, translation: job?.out ?? "",
+            status: "translating", draft: carried, pending: voiceCheck,
+          }, spoken);
+          runTurn(id, source, job);
+        }
+        return { id, source };
       });
 
-      const decided = voiceCheck
-        ? whoByVoice(lang, meta)
-        : Promise.resolve<Decided>({ who: guess, voice: null, sent: false });
-
       const settle = ({ who, voice, sent }: Decided) => {
-        const speaker =
-          who === "them" && meta.speaker ? registerSpeaker(`${meta.session}:${meta.speaker}`) : undefined;
-        // The voice check already sent this audio for their speaker; otherwise send it now.
+        if (!slots.some(({ id }) => workRef.current.has(id))) return;
+        const speaker = who === "them" && meta.speaker
+          ? registerSpeaker(`${meta.session}:${meta.speaker}`)
+          : undefined;
         if (speaker && voice) applyVoice(speaker, voice);
         else if (speaker && meta.audio && !sent) identify(speaker, meta.audio);
-        const whoDir: Direction = who === "them" ? "to-en" : "from-en";
-        for (const s of slots) {
-          const w = workRef.current.get(s.id);
-          if (!w) continue; // cleared meanwhile
-          const sideChanged = w.who !== who;
-          w.who = who;
-          w.committed = true;
-          updateTurn(s.id, { who, speaker, pending: undefined });
-          if (s.claim) {
-            // Already up: translate again only if the final words or the side differ.
-            if (s.claim.changed || sideChanged) retranslate(s.id, s.text, !sideChanged);
-            else speakWhenDue(s.id);
-            continue;
-          }
-          const job = s.job?.dir === whoDir ? s.job : null;
-          if (s.job && !job && !s.job.settled) s.job.ctrl.abort();
-          if (sideChanged) updateTurn(s.id, { translation: "", draft: undefined });
-          runTurn(s.id, s.text, job);
+        for (const { id, source } of slots) {
+          const work = workRef.current.get(id);
+          if (!work) continue;
+          const sideChanged = work.who !== who;
+          work.who = who;
+          work.committed = true;
+          if (speech.generation !== pauseCount.current) work.spoken = true;
+          updateTurn(id, { who, speaker, pending: undefined });
+          if (sideChanged) retranslate(id, source, false);
+          else speakWhenDue(id);
         }
       };
-      turnQueue.current = turnQueue.current.then(() => decided).then(settle, () => {});
-    },
-    [updateTurn, resetDraft],
-  );
+      if (voiceCheck) {
+        const decision = whoByVoice(lang, meta);
+        turnQueue.current = turnQueue.current.then(() => decision).then(settle, () => {});
+      } else {
+        settle({ who: guess, voice: null, sent: false });
+      }
+    }
+    removeTurns(bubbles.map((line) => line.id));
+    resetDraft(speech);
+  };
 
+  const handleClosed = (session: number) => {
+    for (const [key, speech] of speechesRef.current) {
+      if (!key.startsWith(`${session}:`)) continue;
+      resetDraft(speech);
+      removeTurns([...speech.tracker.bubbles().map((l) => l.id), ...(speech.live ? [speech.live.id] : [])]);
+      speechesRef.current.delete(key);
+    }
+  };
 
   const handleFinalRef = useRef(handleFinal);
   handleFinalRef.current = handleFinal;
@@ -1231,15 +1362,18 @@ export function Translator({ language, scene, data }: { language: string; scene:
   handleInterimRef.current = handleInterim;
   const handleCommittedRef = useRef(handleCommitted);
   handleCommittedRef.current = handleCommitted;
+  const handleClosedRef = useRef(handleClosed);
+  handleClosedRef.current = handleClosed;
   const mergeSpeakersRef = useRef(mergeSpeakers);
   mergeSpeakersRef.current = mergeSpeakers;
 
   useEffect(() => {
     const l = new ScribeListener({
-      onFinal: (text, lang, meta) => handleFinalRef.current(text, lang, meta),
+      onFinal: (runs, segment) => handleFinalRef.current(runs, segment),
       onSpeakersMerged: (session, from, to) => mergeSpeakersRef.current(session, from, to),
-      onInterim: (text, lang) => handleInterimRef.current(text, lang),
-      onCommitted: (mode) => handleCommittedRef.current(mode),
+      onInterim: (text, lang, segment) => handleInterimRef.current(text, lang, segment),
+      onCommitted: (text, lang, segment) => handleCommittedRef.current(text, lang, segment),
+      onClosed: (session) => handleClosedRef.current(session),
       onError: (msg) => setError(msg),
       onActive: (mode) => {
         setMicMode(mode);
@@ -1278,9 +1412,8 @@ export function Translator({ language, scene, data }: { language: string; scene:
     setError(null);
     unlockAudio(); // a press, so your reply can play when you let go
     interruptPlayback();
-    resetDraft();
     setTalking(true);
-  }, [on, interruptPlayback, resetDraft]);
+  }, [on, interruptPlayback]);
   // The talk button works held (release to send) or tapped (tap again to send).
   const pressStart = useRef(0);
   const latched = useRef(false);
@@ -1341,8 +1474,6 @@ export function Translator({ language, scene, data }: { language: string; scene:
     if (!next) {
       pauseCount.current++;
       interruptPlayback();
-      resetDraft();
-      setHeard(null);
       stopTalking();
     }
     setOn(next);
@@ -1670,8 +1801,8 @@ export function Translator({ language, scene, data }: { language: string; scene:
 
       <ScrollArea stickToEnd className="transcript">
         <ScrollAreaViewport role="region" aria-label="Conversation" tabIndex={0}>
-          <ScrollAreaContent>
-            {turns.length === 0 && !heard && (
+          <ScrollAreaContent ref={transcriptRef}>
+            {turns.length === 0 && (
               <div className="empty">
                 <span className="empty-icon" aria-hidden>
                   {on ? <Ear /> : <Mic />}
@@ -1704,12 +1835,12 @@ export function Translator({ language, scene, data }: { language: string; scene:
               return (
                 <Fragment key={first.id}>
                   {newDay && (
-                    <p className="day-sep">
+                    <p className="day-sep" data-flip>
                       <span>{dayLabel(first.at!, Date.now())}</span>
                     </p>
                   )}
                   <section className={`speech ${first.who}`}>
-                    <div className="speech-head">
+                    <div className="speech-head" data-flip>
                       {first.pending ? (
                         <span className="who-tag">Someone</span>
                       ) : first.who === "me" ? (
@@ -1742,18 +1873,33 @@ export function Translator({ language, scene, data }: { language: string; scene:
                       const readingThis = reading?.id === t.id && t.status === "done";
                       const mainLang = t.who === "them" ? "en" : lang.code;
                       const sourceLang = t.who === "them" ? lang.code : "en";
-                      const hasHead = t.status === "translating";
-                      const canPlay = t.who === "me" && t.status === "done";
+                      const hasTranslation = !!(t.translation || t.draft);
+                      const hasHead = t.live || t.status === "translating";
+                      const canPlay = t.who === "me" && t.status === "done" && !!t.translation;
                       return (
                         <article
                           key={t.id}
                           id={`line-${t.id}`}
-                          className={cn("turn line", t.who, t.status === "error" && "error", foundLine === t.id && "found")}
+                          data-turn-id={t.id}
+                          data-flip
+                          className={cn(
+                            "turn line",
+                            t.who,
+                            t.status === "error" && "error",
+                            t.live && "live",
+                            foundLine === t.id && "found",
+                          )}
                           title={t.at !== undefined ? fullTime(t.at) : undefined}
                         >
                           {hasHead && (
                             <div className="line-head">
-                              {t.status === "translating" && (
+                              {t.live ? (
+                                <span className="phase listening">
+                                  <span className="phase-dot" aria-hidden />
+                                  Listening…
+                                </span>
+                              ) : (
+                                t.status === "translating" && (
                                 <span className="phase translating">
                                   <Progress value={null} className="phase-progress" aria-hidden>
                                     <ProgressTrack>
@@ -1762,6 +1908,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
                                   </Progress>
                                   Translating…
                                 </span>
+                                )
                               )}
                             </div>
                           )}
@@ -1804,12 +1951,15 @@ export function Translator({ language, scene, data }: { language: string; scene:
                               </Button>
                             </div>
                           ) : (
-                            <p
-                              className={t.status === "translating" && !t.translation && !t.draft ? "main" : "source"}
-                              lang={sourceLang}
-                            >
+                            <p className={!hasTranslation && t.status !== "error" ? "main" : "source"} lang={sourceLang}>
                               {t.source}
                             </p>
+                          )}
+                          {t.note && (
+                            <details className="turn-note">
+                              <summary>Interpreter note</summary>
+                              <p>{t.note}</p>
+                            </details>
                           )}
                           {t.status === "error" ? (
                             <div className="turn-foot">
@@ -1826,36 +1976,6 @@ export function Translator({ language, scene, data }: { language: string; scene:
                 </Fragment>
               );
             })}
-            {heard && (
-              <section className={`speech ${heard.lang === "en" ? "me" : "them"}`}>
-                <div className="speech-head">
-                  <span className="who-tag">
-                    {/* In hands-free, who's talking isn't settled until the sentence ends. */}
-                    {micMode === "auto" && !talking ? "Someone" : heard.lang === "en" ? "You" : "Them"}
-                  </span>
-                  <span className="phase listening">
-                    <span className="phase-dot" aria-hidden />
-                    Listening…
-                  </span>
-                </div>
-                <article className={`turn line ${heard.lang === "en" ? "me" : "them"} live`}>
-                  {heard.lang && draft?.text && draft.dir === dirOf(heard.lang) ? (
-                    <>
-                      <p className="main" lang={draft.dir === "to-en" ? "en" : lang.code}>
-                        {draft.text}
-                      </p>
-                      <p className="source" lang={heard.lang === "en" ? "en" : lang.code}>
-                        {heard.text}
-                      </p>
-                    </>
-                  ) : (
-                    <p className="main" lang={heard.lang === "en" ? "en" : lang.code}>
-                      {heard.text}
-                    </p>
-                  )}
-                </article>
-              </section>
-            )}
           </ScrollAreaContent>
         </ScrollAreaViewport>
         <ScrollAreaScrollbar orientation="vertical">
