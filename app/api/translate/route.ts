@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { getLanguage } from "@/lib/languages";
+import { languageByCode } from "@/lib/languages";
 import { buildUserMessage, systemPrompt, type ContextLine, type Direction } from "@/lib/prompt";
 
 export const runtime = "nodejs";
@@ -15,7 +15,7 @@ const FALLBACKS = /^claude-(opus-5|sonnet-5-5|fable-5|mythos-5)/.test(MODEL);
 type Body = {
   text?: string;
   direction?: Direction;
-  /** Which language screen is asking, e.g. "hinglish". */
+  /** ISO 639-1 code of the other language (the act's), e.g. "vi". */
   lang?: string;
   context?: ContextLine[];
   notes?: string;
@@ -30,7 +30,7 @@ export async function POST(req: Request) {
   if (!text || (direction !== "to-en" && direction !== "from-en")) {
     return Response.json({ error: "text and direction are required" }, { status: 400 });
   }
-  const lang = getLanguage(body.lang);
+  const lang = languageByCode(body.lang);
   if (!lang) {
     return Response.json({ error: `Unknown language "${body.lang ?? ""}".` }, { status: 400 });
   }

@@ -1,13 +1,20 @@
 # User guide
 
-How to use Vietglish in a real conversation. Everything here applies to every language screen (Vietglish for Vietnamese, Hinglish for Hindi); only the language changes.
+How to use Vietglish in a real conversation. Everything here applies to every language (Vietnamese, Hindi…); only the language changes.
 
-## The screen
+## Acts and scenes
+
+- An **act** is someone or somewhere you talk to, in one language: "Lan's family" in Vietnamese, "Dadi ji's house" in Hindi. It holds the **Who am I talking to?** note and **Only … + English**, and you can have several in the same language. The first screen asks you to create one.
+- A **scene** is one conversation in an act. Tap **New scene** on the first screen (it uses the act chip you've picked, or asks which act). Every line is saved as it's translated, with the time it was said, so you can leave and reopen a scene later and carry on: Claude picks up from its last lines.
+- The first screen (**Scenes**) lists every scene, newest first, grouped by date; tap an act chip to see only that act. Each scene's ••• menu has **Rename**, **Move to another act…** (same language only), **Archive** and **Delete…**. A scene is called after its first line until you rename it.
+- **Archived:** scenes with no new lines for 30 days move to **Archived scenes** at the bottom of the list, and you can archive a scene or a whole act by hand. Nothing is deleted automatically, and adding a line to an archived scene brings it back.
+
+## A scene
 
 ```
 ┌──────────────────────────────────────────────┐
-│ Vietglish                               [⚙] │  ← settings
-│ (Vietnamese ⇄ English ▾)                     │  ← language menu
+│ ‹  Dinner at Cô Lan's ✎                 [⚙] │  ← back, rename, scene settings
+│    🍜 Lan's family · Vietnamese ⇄ English    │  ← its act
 ├──────────────────────────────────────────────┤
 │ ┌ (Cô Lan ✎) ───────────────┐                │  ← tap the name to edit
 │ │ Have you eaten yet?       │  ← English     │
@@ -33,24 +40,33 @@ How to use Vietglish in a real conversation. Everything here applies to every la
 | **Start translating** | The big button when the app is idle. Turns the microphone on. Until then nothing is recorded or sent anywhere. |
 | **Talk button** | Once started, the big button. **Hold** it, speak English and let go to translate and speak, or **tap** it, speak, and tap again. Pressing it also cuts off any voice that is still playing. While your voice is playing it becomes **Stop playback**. |
 | **Pause (⏸)** | Turns the microphone off again and stops any voice that is playing. Translations still in progress finish on screen but aren't spoken. |
-| **Hands-free** | Next to the status. When on, nobody has to press anything: the app works out who said each sentence. See [Hands-free](#2-hands-free). Remembered in this browser. |
-| **Language (Vietnamese ⇄ English ▾)** | Opens the language menu. Pick another language to switch to its screen (e.g. Hinglish for Hindi, at `/hinglish`). If there's a conversation on screen, the app asks first, because switching starts an empty one. Bookmark a screen's address to open it directly. |
+| **Hands-free** | Next to the status. When on, nobody has to press anything: the app works out who said each sentence. See [Hands-free](#2-hands-free). Remembered for every scene. |
+| **Back (‹)** | To the list of scenes. Everything said so far is already saved. |
+| **Scene title (✎)** | Rename the scene. Clear the name to go back to calling it after its first line. |
 | <kbd>Space</kbd> | Hold to talk from the keyboard, unless a field, switch or menu has focus. With the talk button focused, <kbd>Enter</kbd> works like a tap. |
 | **Play again / Stop** | On each of your lines: hear it again, or stop it while it plays. |
 | **Try again** | On a line that couldn't be translated: translate it again. |
 | **Speaker tag** | On their lines: name that person, or correct a voice match. See [Several people talking](#several-people-talking). |
 
-**Settings (⚙)** holds what you set once:
+**Scene settings (⚙)** shows the scene's act with **Edit act**, plus **Rename**, **Move…**, **Archive** and **Delete scene…**, and a link to **App settings**.
+
+**Act settings** (Edit act, here or on the act's card in the list) apply to every scene in the act, and changes are used from the next translation on:
 
 | Setting | What it does |
 | --- | --- |
-| **Voice for your replies** | Which of your ElevenLabs voices speaks your Vietnamese lines. Your own (cloned, professional and designed) voices are listed first. Remembered in this browser. |
-| **Only Vietnamese + English** | On by default. Speech-to-text only considers the screen's language and English, so it stops guessing other languages. Turn it off if someone switches to a third language. The label follows the screen (**Only Hindi + English** on Hinglish). See [Only two languages](#only-two-languages). Remembered in this browser. |
-| **Read English to me** | Reads their translated lines aloud with your browser's built-in English voice, for when you can't look at the screen. The word being read is lit up (if your browser's voice reports word positions; most built-in voices do). The mic pauses while it reads. Remembered in this browser. |
-| **Who am I talking to?** | A short note sent with every translation so Claude picks the right pronouns, politeness and tone (Vietnamese anh/chị/cô…, Hindi आप/तुम and -जी). On Hinglish, saying whether you're a man or a woman helps too, since Hindi verbs change with gender. Remembered in this browser, separately for each language. |
+| **Language** | The act's other language. Fixed once the act has a scene; make another act for another language. |
+| **Who am I talking to?** | A short note sent with every translation so Claude picks the right pronouns, politeness and tone (Vietnamese anh/chị/cô…, Hindi आप/तुम and -जी). In Hindi, saying whether you're a man or a woman helps too, since Hindi verbs change with gender. |
+| **Only Vietnamese + English** | On by default. Speech-to-text only considers the act's language and English, so it stops guessing other languages. Turn it off if someone switches to a third language. See [Only two languages](#only-two-languages). |
+
+**App settings** (⚙ on the list, or from scene settings) apply to every act:
+
+| Setting | What it does |
+| --- | --- |
+| **Voice for your replies** | Which of your ElevenLabs voices speaks your lines in the act's language. Your own (cloned, professional and designed) voices are listed first. |
+| **Read English to me** | Reads their translated lines aloud with your browser's built-in English voice, for when you can't look at the screen. The word being read is lit up (if your browser's voice reports word positions; most built-in voices do). The mic pauses while it reads. |
 | **Recognising you in hands-free** | Whether the app knows your voice yet. It learns from everything you say with the talk button, and hands-free then tells you from them by voice. **Forget** deletes it. See [Recognising your own voice](#recognising-your-own-voice). |
 | **Saved voices** | Everyone whose voice you saved, with **Forget** for each. |
-| **Clear conversation** | Empties the screen, after asking. The last few lines are also what Claude uses as context, so clearing starts its memory fresh too. |
+| **Download backup** | Saves a copy of every act and scene to your device. Saved voices aren't included. |
 
 ### Status
 
@@ -95,7 +111,7 @@ Once the app knows your voice, hands-free decides who is talking **by voice inst
 
 - **It learns by itself.** Everything you say while holding the talk button is certainly you, so each of those sentences adds to your voiceprint. After about 6 seconds of speech, **Recognising you in hands-free** in the settings says it knows your voice. Before that, it shows how much it has heard.
 - **It keeps learning** every time you hold the button, so it gets more reliable and keeps up with different rooms and mics.
-- It is shared by every language screen and kept after reloads, in `data/voiceprints.json`, like saved people.
+- It is shared by every act and kept after reloads, in `data/voiceprints.json`, like saved people.
 - **Forget** next to it deletes your voiceprint. Do that if someone else spoke while you held the button and it starts getting confused.
 - Very short sentences carry too little voice to judge on their own. Once you've said a few sentences in a session, your short replies follow the rest of your voice. If the voice check can't decide, or takes longer than 2 seconds, the sentence goes by its language as before.
 
@@ -159,11 +175,11 @@ Without a note, Claude uses the earlier conversation as a guide and otherwise ch
 
 **Names and places.** If a name keeps coming out wrong, mention it in the note box, for example `her name is Thảo`.
 
-**Earlier lines help.** Claude sees the last 8 translated lines, so it can resolve "it", "there" or a mis-heard word from context. Use **Clear conversation** when you change topic or person.
+**Earlier lines help.** Claude sees the last 8 translated lines, so it can resolve "it", "there" or a mis-heard word from context. Start a **New scene** when you change topic or person, so the old lines don't confuse it.
 
 ## What is and isn't kept
 
-- The conversation is only in the open page. Reloading or closing the tab erases it.
+- Every scene is saved on the computer running the app, line by line, as soon as each line is translated: what was heard, its translation, the time and who said it. Acts and app settings are saved there too. Nothing is deleted unless you delete it. See [Privacy](../README.md#privacy-in-one-paragraph).
+- Lines still being translated, and the live text while someone is talking, aren't saved.
 - Voices you chose to remember, and your own voice, are kept as voiceprints in `data/voiceprints.json` on the computer running the app, until you **Forget** them or delete the file.
-- Your voice choice, the note, and the switches are saved in this browser (`localStorage`) so they're there next time.
-- See [Configuration → What the browser remembers](configuration.md#what-the-browser-remembers) for the exact keys.
+- See [Configuration → Where settings live](configuration.md#where-settings-live).

@@ -68,6 +68,25 @@ export type SettingsData = {
   people: Person[];
 };
 
+/**
+ * Where the home screen's changes go. Left out (the /design previews), changes stay on screen only.
+ * Each change shows straight away; the promise only reports a failure.
+ */
+export type HomePersist = {
+  newId: () => string;
+  createAct: (act: Act) => Promise<unknown>;
+  updateAct: (id: string, patch: Partial<ActDraft> & { archived?: boolean }) => Promise<unknown>;
+  deleteAct: (id: string) => Promise<unknown>;
+  updateScene: (id: string, patch: { title?: string | null; archived?: boolean; actId?: string }) => Promise<unknown>;
+  deleteScene: (id: string) => Promise<unknown>;
+  setVoice: (id: string) => void;
+  setReadEnglish: (on: boolean) => void;
+  forgetMe: () => void;
+  forgetPerson: (p: Person) => void;
+  /** Notes to start a new act with, for its language (what the old screens had in this browser). */
+  prefillNotes?: (language: string) => string;
+};
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** The first screen: every scene, newest first, grouped by date and filtered by act. */
@@ -79,6 +98,7 @@ export function ScenesHome({
   onStartScene,
   settings,
   initial,
+  persist,
 }: {
   acts: Act[];
   scenes: SceneSummary[];
@@ -87,6 +107,7 @@ export function ScenesHome({
   onStartScene: (actId: string) => void;
   settings: SettingsData;
   initial?: { filter?: Filter; archivedOpen?: boolean; open?: HomeOpen };
+  persist?: HomePersist;
 }) {
   const [acts, setActs] = useState(initialActs);
   const [scenes, setScenes] = useState(initialScenes);
@@ -94,8 +115,13 @@ export function ScenesHome({
   const [archivedOpen, setArchivedOpen] = useState(initial?.archivedOpen ?? false);
   const [voiceId, setVoiceId] = useState(settings.voiceId);
   const [readEnglish, setReadEnglish] = useState(settings.readEnglish);
+  // The voice is settled once the voice list arrives.
+  useEffect(() => setVoiceId(settings.voiceId), [settings.voiceId]);
   const [toast] = useState(() => createToaster());
   useEffect(() => () => toast.dismiss(), [toast]);
+  /** Report a change that didn't save; reloading shows what is actually stored. */
+  const saved = (p: Promise<unknown> | undefined) =>
+    void p?.catch((err: Error) => toast("Couldn't save that", { description: `${err.message} Reload to see what's saved.` }));
   const chipsRef = useRef<HTMLDivElement>(null);
 
   const actById = useMemo(() => new Map(acts.map((a) => [a.id, a])), [acts]);
@@ -161,18 +187,41 @@ export function ScenesHome({
     else groups.push({ label, scenes: [s] });
   }
 
-  // ---- actions (local only in this design: storage comes later) ----
-  const patchScene = (id: string, p: Partial<SceneSummary>) => setScenes((all) => all.map((s) => (s.id === id ? { ...s, ...p } : s)));
-  const patchAct = (id: string, p: Partial<Act>) => setActs((all) => all.map((a) => (a.id === id ? { ...a, ...p } : a)));
+  // ---- actions: shown at once, then saved through `persist` (if there is one) ----
+  const showScene = (id: string, p: Partial<SceneSummary>) => setScenes((all) => all.map((s) => (s.id === id ? { ...s, ...p } : s)));
+  const showAct = (id: string, p: Partial<Act>) => setActs((all) => all.map((a) => (a.id === id ? { ...a, ...p } : a)));
+  const patchScene = (id: string, p: Partial<SceneSummary>) => {
+    showScene(id, p);
+    saved(
+      persist?.updateScene(id, {
+        ...(p.titleSource !== undefined ? { title: p.title ?? null } : {}),
+        ...(p.archivedAt !== undefined ? { archived: p.archivedAt !== null } : {}),
+        ...(p.actId !== undefined ? { actId: p.actId } : {}),
+      }),
+    );
+  };
+  const patchAct = (id: string, p: Partial<ActDraft> & { archivedAt?: number | null }) => {
+    showAct(id, p);
+    const { archivedAt, ...rest } = p;
+    saved(persist?.updateAct(id, { ...rest, ...(archivedAt !== undefined ? { archived: archivedAt !== null } : {}) }));
+  };
   const moveTargets = (s: SceneSummary) => {
     const from = actById.get(s.actId);
     return activeActs.filter((a) => a.id !== s.actId && a.language === from?.language);
   };
   const saveAct = (d: ActDraft, id?: string) => {
     if (id) return patchAct(id, d);
-    const act: Act = { ...d, id: `a${Date.now()}`, createdAt: Date.now(), lastActivityAt: null, archivedAt: null, sceneCount: 0 };
+    const act: Act = {
+      ...d,
+      id: persist?.newId() ?? `a${Date.now()}`,
+      createdAt: Date.now(),
+      lastActivityAt: null,
+      archivedAt: null,
+      sceneCount: 0,
+    };
     setActs((all) => [...all, act]);
     setFilter(act.id);
+    saved(persist?.createAct(act));
   };
   const archiveScene = (s: SceneSummary) => {
     patchScene(s.id, { archivedAt: now });
@@ -220,19 +269,26 @@ export function ScenesHome({
         onOpenChange={(o) => !o && close()}
         act={editAct}
         onSave={(d) => saveAct(d, editAct?.id)}
+        prefillNotes={persist?.prefillNotes}
       />
       <AppSettingsSheet
         open={dialog?.kind === "settings"}
         onOpenChange={(o) => !o && close()}
         voices={settings.voices}
         voiceId={voiceId}
-        onVoice={setVoiceId}
+        onVoice={(id) => {
+          setVoiceId(id);
+          persist?.setVoice(id);
+        }}
         readEnglish={readEnglish}
-        onReadEnglish={setReadEnglish}
+        onReadEnglish={(on) => {
+          setReadEnglish(on);
+          persist?.setReadEnglish(on);
+        }}
         myVoice={settings.myVoice}
         people={settings.people}
-        onForgetMe={() => {}}
-        onForgetPerson={() => {}}
+        onForgetMe={() => persist?.forgetMe()}
+        onForgetPerson={(p) => persist?.forgetPerson(p)}
         backupHref="/api/backup"
       />
       <NewSceneDialog
@@ -277,7 +333,12 @@ export function ScenesHome({
             title={sceneTitle(dialogScene)}
             lineCount={dialogScene.lineCount}
             canArchive={!isArchived(dialogScene, actById.get(dialogScene.actId))}
-            onDelete={() => setScenes((all) => all.filter((s) => s.id !== dialogScene.id))}
+            onDelete={() => {
+              setScenes((all) => all.filter((s) => s.id !== dialogScene.id));
+              const a = actById.get(dialogScene.actId);
+              if (a) showAct(a.id, { sceneCount: Math.max(0, a.sceneCount - 1) });
+              saved(persist?.deleteScene(dialogScene.id));
+            }}
             onArchive={() => archiveScene(dialogScene)}
           />
         </>
@@ -291,6 +352,7 @@ export function ScenesHome({
               if (a && details.returnValue === "confirm") {
                 setActs((all) => all.filter((x) => x.id !== a.id));
                 setScenes((all) => all.filter((x) => x.actId !== a.id));
+                saved(persist?.deleteAct(a.id));
               }
               if (a && details.returnValue === "archive") archiveAct(a);
               close();

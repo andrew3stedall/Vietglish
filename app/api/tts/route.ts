@@ -1,5 +1,5 @@
 import { ELEVEN_BASE, elevenKey, missingKeyResponse } from "@/lib/elevenlabs";
-import { getLanguage } from "@/lib/languages";
+import { languageByCode } from "@/lib/languages";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   const body = (await req.json().catch(() => ({}))) as { text?: string; voiceId?: string; lang?: string };
   const text = body.text?.trim();
   const voiceId = body.voiceId || process.env.ELEVENLABS_VOICE_ID || "";
-  const lang = getLanguage(body.lang);
+  const lang = languageByCode(body.lang);
   if (!text) return Response.json({ error: "text is required" }, { status: 400 });
   if (!lang) return Response.json({ error: "Unknown language." }, { status: 400 });
   if (!/^[A-Za-z0-9]{8,64}$/.test(voiceId)) {

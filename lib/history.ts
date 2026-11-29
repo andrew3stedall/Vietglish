@@ -1,11 +1,13 @@
 // Saved history, named after the parts of a play (see docs/research/workspaces-chat-history-sqlite.md):
 // an Act holds Scenes, a Scene is one conversation, a Speech is one person's turn and a Line is one
-// sentence. These are the shapes the screens use; storage comes later.
+// sentence. These are the shapes the screens use; lib/db.ts stores them.
 //
 // Shared by the browser and the server, so keep it free of server-only imports. Times are UTC
 // milliseconds and are only ever formatted in the browser, in the phone's own time zone.
 
-import { LANGUAGES, type Language } from "./languages";
+import { languageByCode } from "./languages";
+
+export { languageByCode };
 
 /** Palette tokens for an act's badge; each is a light and a dark pair in globals.css (`.act-<color>`). */
 export const ACT_COLORS = ["terracotta", "jade", "sky", "rose", "violet", "saffron"] as const;
@@ -60,12 +62,40 @@ export type SceneSummary = {
   archivedAt: number | null;
 };
 
+/** A saved line, as a reopened scene loads it (see lib/db.ts). `seq` orders lines in the scene. */
+export type SavedLine = {
+  id: string;
+  seq: number;
+  who: "me" | "them";
+  /** Groups lines into speeches; unique to the page load that heard it. */
+  speakerKey: string | null;
+  /** The speaker's label when saved: a name, or "Speaker 2". */
+  speakerName: string | null;
+  personId: string | null;
+  sourceText: string;
+  translation: string | null;
+  status: "done" | "error";
+  heardAt: number;
+};
+
+/** What the browser sends to save a line: everything but the id, which is in the URL. */
+export type LineInput = Omit<SavedLine, "id">;
+
+/** Preferences that apply to every act, kept in the app_settings table. */
+export type AppSettings = {
+  /** ElevenLabs voice for your replies; null = the server default or the first voice. */
+  voiceId: string | null;
+  readEnglish: boolean;
+  handsFree: boolean;
+};
+
+/** App settings as the server sends them: `stored` lists the ones ever saved (the rest are defaults). */
+export type StoredSettings = AppSettings & { stored: (keyof AppSettings)[] };
+
+export const DEFAULT_SETTINGS: AppSettings = { voiceId: null, readEnglish: false, handsFree: false };
+
 /** Scenes with no new lines for this long move to Archived by themselves. */
 export const AUTO_ARCHIVE_DAYS = 30;
-
-export function languageByCode(code: string): Language | undefined {
-  return LANGUAGES.find((l) => l.code === code);
-}
 
 /** What a scene is called before it has a title. */
 export function sceneTitle(s: Pick<SceneSummary, "title" | "firstLine">): string {

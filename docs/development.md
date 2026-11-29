@@ -8,18 +8,27 @@ Notes for changing the code.
 .
 ├── app/
 │   ├── api/
+│   │   ├── acts/, scenes/          saved acts, scenes and lines (SQLite)
+│   │   ├── settings/, backup/      app-wide settings; download the database
 │   │   ├── scribe-token/route.ts   single-use speech-to-text token
 │   │   ├── translate/route.ts      Claude translation, streamed
 │   │   ├── tts/route.ts            ElevenLabs voice, streamed PCM with word timings
 │   │   └── voices/route.ts         list your voices
-│   ├── [lang]/page.tsx             one screen per language: /vietglish, /hinglish…
+│   ├── scenes/new/page.tsx         a new scene in an act (?act=)
+│   ├── scenes/[id]/page.tsx        a saved scene, reopened
+│   ├── design/                     every screen with sample data (dev only, /design?screen=…)
 │   ├── globals.css                 all styles (light + dark)
 │   ├── demo.ts                     canned screen states for ?demo= (dev only)
-│   ├── language-menu.tsx           screen name in the header; switches language
 │   ├── layout.tsx                  page shell, stylesheet imports
-│   ├── page.tsx                    home page: the Vietglish screen
-│   └── translator.tsx              the whole screen (client component)
+│   ├── page.tsx, home.tsx          / : the scenes list, read from the database
+│   ├── scenes-home.tsx             the scenes list, act chips and their dialogs
+│   ├── act-sheet.tsx, app-settings.tsx, scene-dialogs.tsx, act-badge.tsx
+│   └── translator.tsx              one scene: the translator (client component)
 ├── lib/
+│   ├── db.ts                       SQLite: schema, migrations, every query (server)
+│   ├── api.ts                      request checks for the history routes (server)
+│   ├── client-store.ts             saving from the browser
+│   ├── history.ts                  act / scene / line types, date and speech helpers
 │   ├── elevenlabs.ts               base URL + key helpers (server)
 │   ├── utils.ts                    cn(): class-name helper for shadcn/ui components
 │   ├── languages.ts                every supported language and its prompt lines
@@ -40,10 +49,11 @@ Notes for changing the code.
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Dev server with hot reload at http://localhost:3000 |
+| `npm run dev` | Dev server with hot reload at http://localhost:3000, on `127.0.0.1` only |
 | `npm run build` | Production build. Also runs Next's type check. |
-| `npm start` | Serve the production build |
+| `npm start` | Serve the production build, on `127.0.0.1` only |
 | `npm run typecheck` | `tsc --noEmit` |
+| `npm run check:db` | Checks `lib/db.ts` on a throwaway database: lines, triggers, moves, sweep, backup, migration snapshot, version guard |
 
 ## Dependencies
 
@@ -59,7 +69,7 @@ There is no ElevenLabs package. The server calls its REST API with `fetch`, and 
 
 ## Seeing every screen state
 
-The voice states need a microphone and a live conversation, so the dev server can fill a screen with canned data instead: add `?demo=<state>` to any language screen, for example http://localhost:3000/hinglish?demo=listening. It needs no API keys, doesn't open the mic, and only works under `npm run dev`.
+The voice states need a microphone and a live conversation, so the dev server can fill a screen with canned data instead: add `?demo=<state>` to a design preview of a scene, for example http://localhost:3000/design?screen=scene&demo=listening. `/design?screen=home` and its siblings show the list screens with sample acts and scenes (see `app/design/gallery.tsx`); nothing there is saved. It needs no API keys, doesn't open the mic, and only works under `npm run dev`.
 
 | State | Shows |
 | --- | --- |
@@ -96,14 +106,14 @@ To give Claude more or less history, change `.slice(-8)` in two places: `transla
 
 ### Adding a language
 
-Every language is one entry in `LANGUAGES` in [`lib/languages.ts`](../lib/languages.ts). Adding one gives it a screen at `/<slug>` and a place in the header menu; nothing else needs changing. For example, Korean as "Konglish":
+Every language is one entry in `LANGUAGES` in [`lib/languages.ts`](../lib/languages.ts). Adding one offers it when making an act; nothing else needs changing. For example, Korean:
 
 ```ts
 {
-  slug: "konglish",                 // URL and storage prefix
+  slug: "konglish",                 // old localStorage prefix; any unique word
   brand: ["Kong", "glish"],         // second half is shown in the accent colour
   name: "Korean",                   // used in the prompt and on screen
-  code: "ko",                       // ISO 639-1, sent to Scribe and text-to-speech
+  code: "ko",                       // ISO 639-1: stored on acts, sent to Scribe and text-to-speech
   letters: /[\uAC00-\uD7A3]/,        // Hangul: tells their sentences from English in hands-free
   notesPlaceholder: "e.g. my partner's mother, call her eomeoni",
   nameExample: "Eomeoni",          // example name in the People dialog
@@ -114,7 +124,7 @@ Every language is one entry in `LANGUAGES` in [`lib/languages.ts`](../lib/langua
 }
 ```
 
-Check that the chosen speech-to-text and voice models support the language in ElevenLabs' model docs. The home page `/` stays Vietglish (the first entry); the voice and switches are shared between screens, and each screen keeps its own "Who am I talking to?" note.
+Check that the chosen speech-to-text and voice models support the language in ElevenLabs' model docs. Don't change an existing entry's `code`: saved acts and scenes refer to it.
 
 ### Making sentences end sooner or later
 
@@ -161,7 +171,8 @@ Some ElevenLabs behavior isn't fully documented. The code makes these assumption
 Other limitations:
 
 - **One device.** The app expects both people to be in the same room as one computer or phone.
-- **No saved history.** Reloading clears the conversation.
+- **Saved history needs Node 22.16+** (`node:sqlite` with `backup()`). Dev servers for other branches or worktrees share your real history unless you set `DATABASE_PATH`.
+- **Your side is one line per talk-button stretch**, while theirs is one line per sentence. Splitting yours too would delay when your voice starts; undecided.
 - **Voice recognition thresholds** were tuned on synthesised voices only. Expect to adjust `VOICEPRINT_THRESHOLD` after trying it with real people.
 - **Mic pauses during playback**, so overlapping speech is lost. See the [user guide](user-guide.md#speakers-vs-earbuds).
 - **Short words in hands-free** ("dạ", "ok") can be put on the wrong side.
