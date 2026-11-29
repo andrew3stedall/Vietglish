@@ -42,8 +42,15 @@ The only connection that goes from the browser straight to a cloud service is th
 | File | Runs in | Responsibility |
 | --- | --- | --- |
 | `app/layout.tsx` | Server | Page shell. Imports UI SDK's default stylesheet and `globals.css`. |
-| `app/page.tsx` | Server | Renders `<Translator />`. |
-| `app/translator.tsx` | Browser | All screen state: turns, settings, the talk button, playback queue, deciding what the mic should listen for. |
+| `app/page.tsx` | Server | `/`: reads acts, scenes and settings from the database and renders the scenes list (`app/home.tsx` → `app/scenes-home.tsx`). |
+| `app/scenes/new/page.tsx`, `app/scenes/[id]/page.tsx` | Server | A new scene in an act (`?act=`), or a saved one with its lines. Render `<Translator />`. |
+| `app/translator.tsx` | Browser | One scene: turns, the talk button, playback queue, deciding what the mic should listen for, and saving finished lines. |
+| `app/act-sheet.tsx`, `app/app-settings.tsx`, `app/scene-dialogs.tsx` | Browser | Act settings, app-wide settings, rename / move / delete dialogs. |
+| `lib/db.ts` | Server | The SQLite database (`node:sqlite`, raw SQL): schema, migrations, snapshot, version guard, every query. |
+| `lib/api.ts` | Server | Request checking and error mapping for the history routes. |
+| `lib/client-store.ts` | Browser | Fetch helpers for the history routes; saves one scene's lines in order. |
+| `lib/history.ts` | Both | Act, scene and line types; date and speech helpers. |
+| `app/api/acts/…`, `app/api/scenes/…`, `app/api/settings`, `app/api/backup` | Server | Saved history. See [API reference](api.md#saved-history). |
 | `app/globals.css` | Browser | Styles, light and dark. Overrides UI SDK's `--ui-*` tokens. |
 | `lib/scribe.ts` | Browser | Mic capture, resampling, Scribe WebSocket sessions, token prefetching, reconnects. |
 | `lib/prompt.ts` | Both | The translation system prompt and the per-request user message builder. Shared types. |
@@ -266,6 +273,16 @@ Testing with synthesised Vietnamese from four ElevenLabs voices: 2.7 s clips fro
 
 The model is downloaded on first use from the sherpa-onnx GitHub releases. `sherpa-onnx-node` is a native addon with prebuilt binaries for Linux, macOS and Windows; it is listed in `serverExternalPackages` so Next.js loads it from `node_modules` instead of bundling it.
 
+## Saved history
+
+Conversations are saved as **acts** (who you talk to, in which language), **scenes** (one conversation) and **lines** (one sentence and its translation). A **speech** is a run of lines from the same speaker and isn't stored; the screen groups lines into speeches as it draws them. The research and decisions behind this are in [research/workspaces-chat-history-sqlite.md](research/workspaces-chat-history-sqlite.md).
+
+- **Database.** `lib/db.ts` opens one `node:sqlite` connection per server process (kept on `globalThis` across hot reloads) in WAL mode with a 5 s busy timeout. The file is `$XDG_DATA_HOME/vietglish/vietglish.db`, falling back to `~/.local/share/vietglish/`, outside any checkout so every worktree shares one history; `DATABASE_PATH` overrides it. Tables: `acts`, `scenes`, `lines`, `app_settings`, all `STRICT`, with times in UTC milliseconds. Triggers keep each scene's line count and last-line time and each act's last activity up to date, and a new line brings an archived scene (and its act) back.
+- **Migrations.** `PRAGMA user_version` counts the migrations applied. Pending ones run in one `BEGIN IMMEDIATE` transaction when the database is first opened. If the database already had data, a `VACUUM INTO` snapshot goes to `backups/pre-v<N>-<date>.db` first. A database with a higher `user_version` than the code knows is refused with an error, unchanged. `npm run check:db` exercises all of this on a throwaway file.
+- **Saving lines.** A line is saved once it's finished: one of theirs when its sentence is locked while they talk or settled by the commit, one of yours when you let go of the talk button. Lines still translating, live drafts and lines waiting for the hands-free voice check aren't saved. Each line has an id made in the browser, and is re-sent (`PUT`, an upsert) whenever its words, translation, side or speaker label change, for example after a re-translation, a voice check or naming a speaker. A bubble the commit takes away is deleted. Saves go one at a time, in order. A new scene has no row until its first line is saved, which creates it and changes the address from `/scenes/new?act=…` to `/scenes/<id>`.
+- **Reopening.** `/scenes/[id]` loads the scene's lines back as turns, so they're shown with their speeches, times and day separators, and the last 8 feed the translation context exactly as if they'd just been said. Speaker names come back from the saved labels.
+- **Act settings.** The act's notes and **Only … + English** are used for every translation and the mic session; editing the act from inside a scene applies to the next translation.
+
 ## Data and privacy
 
 | Data | Where it goes | Kept? |
@@ -274,10 +291,13 @@ The model is downloaded on first use from the sherpa-onnx GitHub releases. `sher
 | Mic audio | Browser → ElevenLabs Scribe, after Start translating, while nothing is playing | Subject to ElevenLabs' policies. The realtime API has an `enable_logging` option (default on) that the app doesn't change. |
 | Transcribed text, last 8 turns, your note | Browser → local server → Anthropic | Subject to Anthropic's API data policies |
 | Your Vietnamese lines | Browser → local server → ElevenLabs TTS | Subject to ElevenLabs' policies |
-| Conversation on screen | Browser memory only | Gone on reload |
-| Settings (voice, note, switches) | Browser `localStorage` | Until you clear site data |
+| Scenes: every finished line (what was heard, its translation, time, speaker label) | Browser → local server → SQLite file outside the project (`~/.local/share/vietglish/vietglish.db`, mode 600 in a 700 folder; `DATABASE_PATH` overrides) | Until you delete the scene or its act. Scenes inactive for 30 days move to Archived; nothing is deleted automatically. |
+| Acts (name, language, emoji, colour, "Who am I talking to?", Only … + English) | Same SQLite file | Until you delete the act |
+| App settings (voice, Read English, hands-free) | Same SQLite file (`app_settings`). Values from the old screens' `localStorage` are copied in once. | Until you delete the file |
+| Live drafts and lines still being translated | Browser memory only | Never saved |
+| Backups | **Download backup** saves a copy to your device. A snapshot goes to `backups/` beside the database before a schema migration. | Until you delete them |
 | Speaker audio clips (their side, while diarizing) | Browser → local server only, for voice recognition | Not stored. Only an averaged voiceprint is kept in server memory for up to 3 hours. |
 | Voiceprints of people you chose to remember | `data/voiceprints.json` on the server's disk (mode 600) | Until you Forget them or delete the file |
 | Your own voiceprint, learned from talk-button sentences | Browser → local server only; kept in `data/voiceprints.json` | Until you Forget it or delete the file |
 
-The server runs on your computer, but `next dev` listens on every network interface by default, so other devices on the same network can open it. Anyone who can reach it can spend your API credit, so only run it on networks you trust. To limit it to this computer, start it with `npm run dev -- -H 127.0.0.1`.
+The server runs on your computer and has no login. `npm run dev` and `npm start` bind to `127.0.0.1`, so only this computer can reach it (Tailscale Serve proxies to `127.0.0.1`, so the phone still works). If you start it on every interface (`-H 0.0.0.0`) for a LAN setup, anyone on that network can read your saved scenes and spend your API credit, so only do that on networks you trust.

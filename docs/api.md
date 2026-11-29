@@ -1,6 +1,6 @@
 # API reference
 
-The app's local server has four routes under `/api`. The browser page uses all of them. You can also call them yourself with `curl` while `npm run dev` is running, which is handy for checking keys.
+The app's local server has its routes under `/api`. The browser page uses all of them. You can also call them yourself with `curl` while `npm run dev` is running, which is handy for checking keys.
 
 All routes run on the Node.js runtime and are never cached. Every error response has the same JSON shape:
 
@@ -14,6 +14,7 @@ All routes run on the Node.js runtime and are never cached. Every error response
 | [`/api/tts`](#post-apitts) | POST | Speak Vietnamese in a voice: streamed PCM with word timings |
 | [`/api/voices`](#get-apivoices) | GET | List your ElevenLabs voices |
 | [`/api/scribe-token`](#get-apiscribe-token) | GET | Single-use token for realtime speech-to-text |
+| [`/api/acts`, `/api/scenes`, `/api/settings`, `/api/backup`](#saved-history) | various | Saved acts, scenes, lines and app settings |
 
 ---
 
@@ -27,7 +28,7 @@ Source: [`app/api/translate/route.ts`](../app/api/translate/route.ts)
 
 ```json
 {
-  "lang": "vietglish",
+  "lang": "vi",
   "text": "Con ăn cơm chưa?",
   "direction": "to-en",
   "context": [
@@ -39,7 +40,7 @@ Source: [`app/api/translate/route.ts`](../app/api/translate/route.ts)
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `lang` | string | yes | Which language screen is asking: a `slug` from [`lib/languages.ts`](../lib/languages.ts), e.g. `"vietglish"` or `"hinglish"`. Picks the language and its prompt. |
+| `lang` | string | yes | The act's language: a `code` from [`lib/languages.ts`](../lib/languages.ts), e.g. `"vi"` or `"hi"`. Picks the language and its prompt. |
 | `text` | string | yes | The utterance. Surrounding whitespace is trimmed. |
 | `direction` | `"to-en"` \| `"from-en"` | yes | `to-en` for their language into English, `from-en` for your English into theirs. |
 | `context` | array of `{ who: "them" \| "me", source, translation }` | no | Earlier turns, oldest first. Only the last 8 are used. |
@@ -57,7 +58,7 @@ If the connection to Anthropic fails partway through, the stream is aborted with
 
 | Status | When |
 | --- | --- |
-| 400 | `text` missing or empty, `direction` isn't one of the two values, or `lang` isn't a known screen. |
+| 400 | `text` missing or empty, `direction` isn't one of the two values, or `lang` isn't a known language code. |
 | 401 | Anthropic rejected the API key. |
 | 429 | Anthropic rate limit. |
 | 500 | No Anthropic credentials configured. |
@@ -68,7 +69,7 @@ If the connection to Anthropic fails partway through, the stream is aborted with
 ```bash
 curl -N -X POST http://localhost:3000/api/translate \
   -H 'Content-Type: application/json' \
-  -d '{"lang":"hinglish","text":"Have you eaten yet?","direction":"from-en"}'
+  -d '{"lang":"hi","text":"Have you eaten yet?","direction":"from-en"}'
 ```
 
 `-N` turns off curl's buffering so you can watch it stream.
@@ -85,7 +86,7 @@ Source: [`app/api/tts/route.ts`](../app/api/tts/route.ts)
 
 | Field | Required | Description |
 | --- | --- | --- |
-| `lang` | yes | Language screen slug, e.g. `vietglish`. Sets the `language_code` sent to ElevenLabs. |
+| `lang` | yes | Language code, e.g. `vi`. Sent to ElevenLabs as `language_code`. |
 | `text` | yes | What to say. Cut to 2,000 characters. |
 | `voiceId` | no | ElevenLabs voice ID: 8–64 letters and digits. Falls back to `ELEVENLABS_VOICE_ID`. |
 
@@ -97,7 +98,7 @@ Source: [`app/api/tts/route.ts`](../app/api/tts/route.ts)
 { "text": "...", "model_id": "eleven_v4", "language_code": "vi" }
 ```
 
-`model_id` comes from `ELEVENLABS_MODEL`; `language_code` is the screen's language (`vi`, `hi`…). `pcm_24000` is available on every plan (`pcm_44100` needs Pro) and needs no decoder in the browser.
+`model_id` comes from `ELEVENLABS_MODEL`; `language_code` is the act's language (`vi`, `hi`…). `pcm_24000` is available on every plan (`pcm_44100` needs Pro) and needs no decoder in the browser.
 
 ### Response
 
@@ -132,7 +133,7 @@ If the browser disconnects, the request to ElevenLabs is cancelled too.
 
 ```bash
 curl -X POST http://localhost:3000/api/tts -H 'Content-Type: application/json' \
-  -d '{"lang":"vietglish","voiceId":"YOUR_VOICE_ID","text":"Xin chào"}'
+  -d '{"lang":"vi","voiceId":"YOUR_VOICE_ID","text":"Xin chào"}'
 ```
 
 ---
@@ -208,3 +209,33 @@ See [Architecture → Listening modes](architecture.md#listening-modes) for the 
 | --- | --- |
 | 500 | `ELEVENLABS_API_KEY` not set. |
 | 502 | ElevenLabs refused. On 401 or 403 the message says to check the key's **Speech to Text** permission. |
+
+---
+
+## Saved history
+
+Acts, scenes and lines live in the local SQLite database ([`lib/db.ts`](../lib/db.ts)); see [Architecture → Saved history](architecture.md#saved-history). Ids are UUIDs, normally made in the browser. Times are UTC milliseconds. Errors use the usual `{ "error": "…" }` with `400` (bad input), `404` (no such act, scene or line) or `409` (a rule says no, below).
+
+| Route | Method | Body / query | Does |
+| --- | --- | --- | --- |
+| `/api/acts` | GET | | `{ acts }`: every act, archived ones included, with `sceneCount`. |
+| `/api/acts` | POST | `{ id?, name, language, emoji, color, notes?, onlyTwo? }` | Creates an act. `201 { act }`. `language` is a code from `lib/languages.ts`, `color` one of `ACT_COLORS` in `lib/history.ts`. |
+| `/api/acts/[id]` | GET | | `{ act }` |
+| `/api/acts/[id]` | PATCH | any of `name, language, emoji, color, notes, onlyTwo, archived` | `{ act }`. `409` if `language` changes while the act has any scene. Unarchiving gives its scenes a fresh 30 days. |
+| `/api/acts/[id]` | DELETE | | `204`. Deletes its scenes and lines too. |
+| `/api/scenes` | GET | `?act=<id>`, `?archived=0\|1` | `{ scenes }`, newest activity first, with `firstLine`/`lastLine` (English). Archives scenes inactive for 30 days first (at most once a minute). |
+| `/api/scenes/[id]` | GET | | `{ scene }` with `lines`, oldest first. |
+| `/api/scenes/[id]` | PATCH | any of `title` (text, or `null`/`""` for untitled), `archived`, `actId` | `{ scene }`. A title set here is never overwritten by auto-titling. Moving needs an active scene and an active act in the same language, else `409`. |
+| `/api/scenes/[id]` | DELETE | | `204` |
+| `/api/scenes/[id]/lines/[lineId]` | PUT | `{ seq, who, sourceText, translation, status?, heardAt, speakerKey?, speakerName?, personId? }`, plus `actId` (and optional `title`) when the scene doesn't exist yet | Saves a line, or updates it in place if that id was saved before (its `seq` and `heardAt` stay as first saved). `201` when it created the scene, else `200`, with `{ scene }`. `409` if another line in the scene has that `seq`. |
+| `/api/scenes/[id]/lines/[lineId]` | DELETE | | `204` |
+| `/api/settings` | GET, PATCH | `{ voiceId?, readEnglish?, handsFree? }` | `{ settings }`, with `stored` listing the keys ever saved. |
+| `/api/backup` | GET | | The whole database as `vietglish-YYYY-MM-DD.db` (`Cache-Control: no-store`). |
+
+```bash
+# Make an act, start a scene with its first line, rename it, then read it back.
+curl -X POST localhost:3000/api/acts -H 'Content-Type: application/json' \
+  -d '{"name":"Lan'"'"'s family","language":"vi","emoji":"🍜","color":"terracotta"}'
+curl -X PUT localhost:3000/api/scenes/$(uuidgen)/lines/$(uuidgen) -H 'Content-Type: application/json' \
+  -d '{"actId":"ACT_ID","seq":1,"who":"them","sourceText":"Con ăn cơm chưa?","translation":"Have you eaten yet?","heardAt":'$(date +%s000)'}'
+```

@@ -6,7 +6,7 @@ This page takes you from a fresh clone to your first translated conversation.
 
 | Requirement | Notes |
 | --- | --- |
-| Node.js 20 or newer | Check with `node -v`. |
+| Node.js 22.16 or newer | Check with `node -v`. |
 | A current browser | Chrome, Edge, Firefox or Safari. The app needs microphone access, `AudioWorklet` and `WebSocket`, which all current browsers have. |
 | An Anthropic API account | For translation. Billed per token, separately from any Claude.ai subscription. |
 | An ElevenLabs account with a saved voice | For speech-to-text and for speaking in your voice. A cloned voice of your own is the point, but any voice in your library works. |
@@ -61,9 +61,9 @@ npm run dev
 
 Open http://localhost:3000. Then:
 
-1. Open settings (⚙) and pick your voice in **Voice for your replies**. The list shows your own voices first; ElevenLabs' stock voices are marked "stock".
-2. Optionally fill in **Who am I talking to?** (see [Tips for good translations](user-guide.md#tips-for-good-translations)).
-3. Tap **Start translating**. The browser asks for the microphone the first time; allow it.
+1. Tap **Create your first act**: give it a name ("Lan's family"), pick its language, and optionally fill in **Who am I talking to?** (see [Tips for good translations](user-guide.md#tips-for-good-translations)).
+2. Open settings (⚙) and pick your voice in **Voice for your replies**. The list shows your own voices first; ElevenLabs' stock voices are marked "stock".
+3. Tap **New scene**, then **Start translating**. The browser asks for the microphone the first time; allow it.
 4. The status at the bottom should go from "Connecting…" to "Listening for Vietnamese" (or "Listening · both of you" with Hands-free on).
 
 Do a quick check by yourself before using it with someone. Hold the button, say "Hello, have you eaten yet?", and let go. You should see the English, then the Vietnamese translation, and then hear it in your voice.
@@ -78,7 +78,7 @@ The app runs on your computer, but your phone can open it over the same Wi‑Fi.
 npx next dev --experimental-https -H 0.0.0.0
 ```
 
-Find your computer's local IP address (for example `192.168.1.20`) and open `https://192.168.1.20:3000` on the phone. The certificate is self-signed, so the phone will warn you the first time; accept it to continue. Next.js writes the certificate into a `certificates/` folder, which is git-ignored.
+This listens on every network interface, so anyone on that Wi‑Fi can open the app and read your saved scenes; only do it on a network you trust. (Tailscale Serve, which proxies to `127.0.0.1`, works with plain `npm run dev` and needs none of this.) Find your computer's local IP address (for example `192.168.1.20`) and open `https://192.168.1.20:3000` on the phone. The certificate is self-signed, so the phone will warn you the first time; accept it to continue. Next.js writes the certificate into a `certificates/` folder, which is git-ignored.
 
 ## Running a production build
 
