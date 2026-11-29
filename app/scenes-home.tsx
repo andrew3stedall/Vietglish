@@ -40,7 +40,7 @@ import {
   type Act,
   type SceneSummary,
 } from "@/lib/history";
-import { ActBadge } from "./act-badge";
+import { ActBadge, LangCode } from "./act-badge";
 import { ActSheet, type ActDraft } from "./act-sheet";
 import { AppSettingsSheet, type Voice } from "./app-settings";
 import { DeleteSceneDialog, MoveDialog, NewSceneDialog, RenameDialog } from "./scene-dialogs";
@@ -148,7 +148,10 @@ export function ScenesHome({
   const byActivity = (a: SceneSummary, b: SceneSummary) => sceneActivity(b) - sceneActivity(a);
   const inFilter = (s: SceneSummary) => (filter === "all" ? true : s.actId === filter);
   const active = scenes.filter((s) => inFilter(s) && !isArchived(s, actById.get(s.actId))).sort(byActivity);
-  const archived = scenes.filter((s) => inFilter(s) && isArchived(s, actById.get(s.actId))).sort(byActivity);
+  // Scenes archived on their own. Scenes of archived acts stay behind the Archived acts chip.
+  const archived = scenes
+    .filter((s) => inFilter(s) && s.archivedAt !== null && actById.get(s.actId)?.archivedAt === null)
+    .sort(byActivity);
 
   const groups: { label: string; scenes: SceneSummary[] }[] = [];
   for (const s of active) {
@@ -217,24 +220,6 @@ export function ScenesHome({
         onOpenChange={(o) => !o && close()}
         act={editAct}
         onSave={(d) => saveAct(d, editAct?.id)}
-        onArchive={
-          editAct
-            ? () => {
-                if (editAct.archivedAt) restoreAct(editAct);
-                else archiveAct(editAct);
-                close();
-              }
-            : undefined
-        }
-        onDelete={
-          editAct
-            ? () => {
-                setActs((all) => all.filter((a) => a.id !== editAct.id));
-                setScenes((all) => all.filter((s) => s.actId !== editAct.id));
-                close();
-              }
-            : undefined
-        }
       />
       <AppSettingsSheet
         open={dialog?.kind === "settings"}
@@ -323,10 +308,12 @@ export function ScenesHome({
             </div>
             <div className="dialog-actions confirm-actions">
               <AlertDialogClose className={buttonVariants({ variant: "outline" })}>Cancel</AlertDialogClose>
-              <AlertDialogClose value="archive" className={buttonVariants({ variant: "outline" })}>
-                <Archive aria-hidden />
-                Archive instead
-              </AlertDialogClose>
+              {actById.get(dialog.actId)?.archivedAt === null && (
+                <AlertDialogClose value="archive" className={buttonVariants({ variant: "outline" })}>
+                  <Archive aria-hidden />
+                  Archive instead
+                </AlertDialogClose>
+              )}
               <AlertDialogClose value="confirm" className={buttonVariants({ variant: "danger" })}>
                 Delete act
               </AlertDialogClose>
@@ -409,20 +396,22 @@ export function ScenesHome({
         <a href={sceneHref(s.id)} className="scene-link">
           <ActBadge act={act} />
           <span className="scene-text">
-            <span className={cn("scene-title", !s.title && "untitled")}>{title}</span>
-            <span className="scene-sub-row">
-              <span className="scene-sub">
-                {!filterAct && !archivedView && (
-                  <>
-                    <span className="scene-act">{act.name}</span>
-                    <span aria-hidden> · </span>
-                  </>
-                )}
-                {preview}
-              </span>
+            <span className="scene-title-row">
+              <span className={cn("scene-title", !s.title && "untitled")}>{title}</span>
               <time className="scene-time" dateTime={new Date(t).toISOString()} title={fullTime(t)}>
                 {time}
               </time>
+            </span>
+            <span className="scene-sub">
+              {!filterAct && !archivedView && (
+                <>
+                  <span className="scene-act">{act.name}</span>
+                  <LangCode code={act.language} className="ml-1.5" />
+                  <span className="sr-only">, {languageByCode(act.language)?.name}</span>
+                  <span aria-hidden> · </span>
+                </>
+              )}
+              {preview}
             </span>
           </span>
         </a>
@@ -528,14 +517,19 @@ export function ScenesHome({
                 {a.name}
               </Toggle>
             ))}
-            {archivedActs.length > 0 && (
-              <Toggle value="archived-acts" className="chip">
-                <Archive aria-hidden />
-                Archived acts ({archivedActs.length})
-              </Toggle>
-            )}
           </ToggleGroup>
         </div>
+        {archivedActs.length > 0 && (
+          <Toggle
+            pressed={archivedView}
+            onPressedChange={(on) => setFilter(on ? "archived-acts" : "all")}
+            className="chip chip-archived"
+            aria-label={`Archived acts (${archivedActs.length})`}
+          >
+            <Archive aria-hidden />
+            <span aria-hidden>{archivedActs.length}</span>
+          </Toggle>
+        )}
       </nav>
 
       <div className="scene-scroll">
@@ -546,15 +540,15 @@ export function ScenesHome({
               <div className="act-card-text">
                 <h2>{filterAct.name}</h2>
                 <p className="act-card-meta">
-                  <span>{languageByCode(filterAct.language)?.name}</span>
-                  <span aria-hidden>·</span>
-                  <span>{plural(filterAct.sceneCount, "scene")}</span>
+                  <span>
+                    {languageByCode(filterAct.language)?.name} · {plural(filterAct.sceneCount, "scene")}
+                  </span>
                 </p>
               </div>
               <Button
                 variant="outline"
                 size="sm"
-                className="h-11"
+                className="h-11 act-edit"
                 aria-label={`Edit ${filterAct.name}`}
                 onClick={() => setDialog({ kind: "act-edit", actId: filterAct.id })}
               >
@@ -563,7 +557,8 @@ export function ScenesHome({
               </Button>
               <Menu
                 onAction={(v) => {
-                  if (v === "archive") archiveAct(filterAct);
+                  if (v === "edit") setDialog({ kind: "act-edit", actId: filterAct.id });
+                  else if (v === "archive") archiveAct(filterAct);
                   else setDialog({ kind: "act-delete", actId: filterAct.id });
                 }}
               >
@@ -574,6 +569,12 @@ export function ScenesHome({
                   <MoreHorizontal aria-hidden />
                 </MenuTrigger>
                 <MenuContent align="end" className="row-menu">
+                  <MenuItem value="edit">
+                    <MenuItemIcon>
+                      <Pencil />
+                    </MenuItemIcon>
+                    Edit act
+                  </MenuItem>
                   <MenuItem value="archive">
                     <MenuItemIcon>
                       <Archive />
@@ -605,11 +606,38 @@ export function ScenesHome({
                     <div className="act-card-text">
                       <h2>{a.name}</h2>
                       <p className="act-card-meta">
-                        <span>{languageByCode(a.language)?.name}</span>
-                        <span aria-hidden>·</span>
-                        <span>{plural(its.length, "scene")}</span>
+                        <span>
+                          {languageByCode(a.language)?.name} · {plural(its.length, "scene")}
+                        </span>
                       </p>
                     </div>
+                    <Menu
+                      onAction={(v) =>
+                        setDialog(v === "edit" ? { kind: "act-edit", actId: a.id } : { kind: "act-delete", actId: a.id })
+                      }
+                    >
+                      <MenuTrigger
+                        className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "-mr-2")}
+                        aria-label={`More for ${a.name}`}
+                      >
+                        <MoreHorizontal aria-hidden />
+                      </MenuTrigger>
+                      <MenuContent align="end" className="row-menu">
+                        <MenuItem value="edit">
+                          <MenuItemIcon>
+                            <Pencil />
+                          </MenuItemIcon>
+                          Edit act
+                        </MenuItem>
+                        <MenuSeparator />
+                        <MenuItem value="delete" className="danger-item">
+                          <MenuItemIcon>
+                            <Trash2 />
+                          </MenuItemIcon>
+                          Delete act…
+                        </MenuItem>
+                      </MenuContent>
+                    </Menu>
                   </div>
                   <div className="act-card-actions">
                     <Button variant="outline" size="sm" className="h-11" onClick={() => restoreAct(a)}>

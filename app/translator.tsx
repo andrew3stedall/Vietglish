@@ -94,6 +94,8 @@ export type SceneChrome = {
   settingsOpen?: boolean;
   /** Active acts in the same language it could move to. */
   moveTargets?: Act[];
+  /** Archived already (Delete then doesn't offer to archive it). */
+  archived?: boolean;
   /** Line count, for the delete confirmation. */
   lineCount?: number;
   onArchive?: () => void;
@@ -265,7 +267,7 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
   const [appOpen, setAppOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [sceneAct, setSceneAct] = useState(scene?.act);
-  const [archived, setArchived] = useState(false);
+  const [archived, setArchived] = useState(scene?.archived ?? false);
   const [toast] = useState(() => createToaster());
   useEffect(() => () => toast.dismiss(), [toast]);
   const NOTES_KEY = notesKey(lang.slug);
@@ -1144,7 +1146,7 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
       : speaking
         ? { tone: "speak", text: playingId ? `Speaking ${lang.name}` : "Reading English aloud" }
         : !micMode
-          ? { tone: "off", text: error ? "Reconnecting…" : "Connecting…" }
+          ? { tone: "warn", text: error ? "Reconnecting…" : "Connecting…" }
           : micMode === "auto"
             ? { tone: "them", text: "Listening", more: " · both of you" }
             : { tone: "them", text: `Listening for ${lang.name}` };
@@ -1226,11 +1228,11 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
             {scene ? (
               <>
                 <div className="act-row">
+                  <div className="act-row-top">
                   <ActBadge act={sceneAct ?? scene.act} />
                   <span className="act-row-text">
                     <span className="setting-label">{(sceneAct ?? scene.act).name}</span>
                     <small>{lang.name} ⇄ English</small>
-                    <small className="act-row-notes">{(sceneAct ?? scene.act).notes || "No notes yet"}</small>
                   </span>
                   <a
                     href={scene.actHref}
@@ -1240,6 +1242,8 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
                     <Pencil aria-hidden />
                     Edit act
                   </a>
+                  </div>
+                  <p className="act-row-notes">{(sceneAct ?? scene.act).notes || "No notes yet."}</p>
                 </div>
                 <div className="scene-actions">
                   <Button
@@ -1276,17 +1280,19 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
                     {archived ? "Unarchive" : "Archive"}
                   </Button>
                 </div>
-                <Button
-                  variant="destructive"
-                  className="self-start"
-                  onClick={() => {
-                    setSettingsOpen(false);
-                    setDeleting(true);
-                  }}
-                >
-                  <Trash2 aria-hidden />
-                  Delete scene…
-                </Button>
+                <div className="settings-section">
+                  <Button
+                    variant="destructive"
+                    className="self-start"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      setDeleting(true);
+                    }}
+                  >
+                    <Trash2 aria-hidden />
+                    Delete scene…
+                  </Button>
+                </div>
                 <div className="settings-section">
                   <div className="setting-row">
                     <span>
@@ -1438,7 +1444,7 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
             onOpenChange={setDeleting}
             title={title?.text ?? ""}
             lineCount={scene.lineCount ?? turns.length}
-            canArchive
+            canArchive={!archived}
             onDelete={() => scene.onDelete?.()}
             onArchive={archiveThis}
           />
@@ -1566,7 +1572,7 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
                       return (
                         <article
                           key={t.id}
-                          className={`turn line ${t.who}`}
+                          className={cn("turn line", t.who, t.status === "error" && "error")}
                           title={t.at !== undefined ? fullTime(t.at) : undefined}
                         >
                           {hasHead && (
@@ -1585,7 +1591,10 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
                           )}
                           {t.status === "error" ? (
                             <div className="turn-error" title={t.error}>
-                              <strong>Couldn&apos;t translate this.</strong>
+                              <strong>
+                                <AlertCircle aria-hidden />
+                                Couldn&apos;t translate this.
+                              </strong>
                               <small>{plainError(t.error ?? "")}</small>
                             </div>
                           ) : t.status === "translating" && t.draft && t.translation.length < t.draft.length ? (
@@ -1735,7 +1744,14 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
             </Button>
           ) : (
             <>
-              <Button variant="outline" size="lg" className="pause" onClick={() => toggleOn(false)}>
+              <Button
+                variant="outline"
+                size="lg"
+                className="pause"
+                aria-label="Pause translating"
+                title="Pause translating: stop listening until you resume"
+                onClick={() => toggleOn(false)}
+              >
                 <Pause aria-hidden fill="currentColor" />
                 Pause
               </Button>
@@ -1788,7 +1804,7 @@ export function Translator({ slug, scene }: { slug: string; scene?: SceneChrome 
                   <Mic aria-hidden />
                   <span className="talk-text">
                     {talkLabel}
-                    {!talking && <small>{!micMode ? "Waiting for connection…" : "Tap or hold"}</small>}
+                    {!talking && <small>{!micMode ? "Waiting to reconnect" : "Tap or hold"}</small>}
                   </span>
                 </Button>
               )}

@@ -530,6 +530,7 @@ body {
 }
 .talk {
   flex: 1;
+  min-width: 0;
   touch-action: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -540,7 +541,11 @@ body {
   align-items: flex-start;
   line-height: 1.15;
 }
+.talk-text { min-width: 0; }
 .talk-text small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 0.85rem;
   font-weight: 500;
   opacity: 0.85;
@@ -680,7 +685,10 @@ body {
 }
 .field [data-slot="textarea"] {
   min-height: 72px;
-  resize: vertical;
+  resize: none;
+}
+@media (pointer: fine) {
+  .field [data-slot="textarea"] { resize: vertical; }
 }
 .field :is([data-slot="input"], [data-slot="textarea"]):focus-visible {
   outline: 3px solid var(--ui-ring);
@@ -952,7 +960,7 @@ body {
   color: inherit;
   text-decoration: none;
 }
-.scene-link:hover { background: var(--subtle); }
+.scene-row:has(.scene-link:hover) { background: var(--subtle); }
 .scene-link:focus-visible {
   outline: 3px solid var(--brand);
   outline-offset: -3px;
@@ -965,13 +973,12 @@ body {
   gap: 2px;
   min-width: 0;
 }
-.scene-sub-row {
+.scene-title-row {
   display: flex;
   align-items: baseline;
+  justify-content: space-between;
   gap: 10px;
-  min-width: 0;
 }
-.scene-sub-row .scene-sub { flex: 1; min-width: 0; }
 /* Titles get two lines before truncating; the preview line truncates first. */
 .scene-title {
   display: -webkit-box;
@@ -993,6 +1000,7 @@ body {
 .scene-act { font-weight: 600; color: var(--text); }
 .scene-time {
   flex: none;
+  margin-left: auto;
   font-size: 0.85rem;
   color: var(--muted);
   white-space: nowrap;
@@ -1075,6 +1083,10 @@ body {
 }
 .act-card-meta > span { white-space: nowrap; }
 .act-card-notes {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   margin: 0;
   padding: 10px 12px;
   border-radius: 12px;
@@ -1336,9 +1348,9 @@ body {
   align-items: center;
   gap: 12px;
   padding: 12px 12px 12px 16px;
-  border: 1px solid var(--line);
+  border: 1px solid light-dark(var(--line), #443f3a);
   border-radius: 16px;
-  background: var(--panel);
+  background: light-dark(#ffffff, #2a2724);
   color: var(--text);
   box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
 }
@@ -1370,17 +1382,18 @@ body {
 .look-toggle[data-open] .chev { rotate: 180deg; }
 .look-panel { display: flex; flex-direction: column; gap: 14px; padding: 4px 14px 14px; }
 .locked-value { position: relative; padding: 0; border: 0; background: none; }
-.locked-value [data-slot="input"] { width: 100%; padding-right: 40px; border-style: dashed; background: var(--subtle); }
+.locked-value [data-slot="input"] { width: 100%; padding-right: 40px; border-color: var(--line); background: var(--subtle); cursor: default; }
 .locked-value svg { position: absolute; right: 12px; top: 50%; translate: 0 -50%; }
 .manage-act { gap: 10px; }
-.act-row { align-items: flex-start; }
+.act-row { flex-direction: column; align-items: stretch; gap: 10px; }
+.act-row-top { display: flex; align-items: center; gap: 12px; }
 .act-row-notes {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  margin-top: 2px;
-  color: var(--text) !important;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--subtle);
+  font-size: 0.9rem;
+  line-height: 1.4;
 }
 .archived-tag {
   padding: 1px 8px;
@@ -1401,10 +1414,14 @@ body {
 /* Confirm dialogs: on a phone the three choices stack, Cancel nearest the thumb. */
 :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]).confirm-dialog { width: min(32rem, calc(100vw - 32px)); max-width: none; }
 @media (max-width: 480px) {
-  .confirm-actions { flex-direction: column-reverse; align-items: stretch; }
+  /* Same order on screen as for the keyboard: Cancel first, Delete last. */
+  .confirm-actions { flex-direction: column; align-items: stretch; }
   .dialog .confirm-actions > :not(.spacer) { flex: none; }
   /* Act card buttons drop their words on a phone (the name keeps its line); aria-labels still name them. */
   .act-card-top .btn-label { display: none; }
+  .act-card-top .act-edit { width: 44px; padding: 0; }
+  .act-card { padding: 12px 14px; }
+  .act-card-top .act-badge-lg { width: 44px; height: 44px; font-size: 1.35rem; }
 }
 /* Toasts sit above the bottom buttons on a phone. */
 @media (max-width: 639px) {
@@ -1412,3 +1429,24 @@ body {
 }
 .scene-scroll { padding-bottom: 32px; }
 .act-card-actions { display: flex; gap: 10px; }
+
+/* Archived acts: a compact chip that stays in view beside the scrolling act names. */
+.act-filter { display: flex; align-items: center; }
+.act-filter-scroll { flex: 1; min-width: 0; }
+.chip-archived { margin-right: 16px; padding: 0 14px; }
+@media (min-width: 640px) { .chip-archived { margin-left: auto; } }
+.archived-act .act-card .act-badge { filter: grayscale(0.7); }
+/* Connecting and reconnecting are in progress, not idle. */
+.status.warn { background: light-dark(#fdf0d5, #33290f); color: light-dark(#7a4d00, #f2c55c); }
+.turn.error { border-color: color-mix(in oklab, var(--danger) 45%, transparent); }
+.turn-error strong { display: inline-flex; align-items: center; gap: 6px; }
+.turn-error strong svg { width: 18px; height: 18px; flex: none; }
+/* Switches show their track when off, in both themes. */
+[data-slot="switch"]:not([data-checked]) { box-shadow: inset 0 0 0 1px var(--ui-input); }
+.dialog .sticky-actions { box-shadow: 0 -10px 20px -14px rgb(0 0 0 / 0.35); }
+@media (min-width: 640px) {
+  .status-row { max-width: 520px; width: 100%; margin: 0 auto; }
+  .dock > [role="alert"] { max-width: 520px; width: 100%; margin: 0 auto; }
+  /* Toasts line up with the content column, not the far corner. */
+  .toasts[data-slot="toast-region"] { left: 50%; right: auto; translate: -50% 0; }
+}

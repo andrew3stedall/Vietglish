@@ -52,7 +52,7 @@ export function AppSettingsSheet({
       <DialogContent className="dialog" initialFocus="content">
         <div className="dialog-head">
           <div className="flex flex-col gap-1.5">
-            <DialogTitle className="dialog-title">Settings</DialogTitle>
+            <DialogTitle className="dialog-title">App settings</DialogTitle>
             <DialogDescription className="dialog-desc">These apply to every act. Each act has its own language and notes.</DialogDescription>
           </div>
           <DialogClose className={buttonVariants({ variant: "ghost", size: "icon" })} aria-label="Close settings">
@@ -97,12 +97,12 @@ export function AppSettingsSheet({
         <div className="settings-section">
           <div className="setting-row">
             <span>
-              <span className="setting-label">Back up your scenes</span>
+              <span className="setting-label">Backup</span>
               <small>Downloads one file with every act and scene to this device. Saved voices aren&apos;t included.</small>
             </span>
             <a href={backupHref} download className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-11 no-underline")}>
               <Download aria-hidden />
-              Download
+              Download backup
             </a>
           </div>
         </div>

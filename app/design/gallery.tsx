@@ -48,6 +48,7 @@ export function DesignGallery({ screen, act: actParam, scene: sceneParam }: { sc
           title: fresh ? "New scene" : sceneTitle(picked),
           titleSource: fresh ? "none" : picked.titleSource,
           lineCount: fresh ? 0 : picked.lineCount,
+          archived: !fresh && (picked.archivedAt !== null || acts.find((x) => x.id === picked.actId)?.archivedAt != null),
           onDelete: () => go("screen=home"),
           act,
           backHref: "/design?screen=home",

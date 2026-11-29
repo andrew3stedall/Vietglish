@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Archive, ArchiveRestore, Check, ChevronDown, Lock, X } from "lucide-react";
+import { Check, ChevronDown, Lock, X } from "lucide-react";
 import {
   Dialog,
   DialogBackdrop,
@@ -10,7 +10,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@ui-sdk/react/dialog";
-import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@ui-sdk/react/field";
+import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet } from "@ui-sdk/react/field";
 import { Input } from "@ui-sdk/react/input";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
@@ -19,7 +19,6 @@ import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/react/radio";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { ConfirmButton } from "@/components/ui/confirm";
 import { LANGUAGES } from "@/lib/languages";
 import { ACT_COLORS, ACT_EMOJI, languageByCode, type Act, type ActColor } from "@/lib/history";
 import { cn } from "@/lib/utils";
@@ -42,16 +41,12 @@ export function ActSheet({
   onOpenChange,
   act,
   onSave,
-  onArchive,
-  onDelete,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The act to edit; leave out to create one. */
   act?: Act;
   onSave: (draft: ActDraft) => void;
-  onArchive?: () => void;
-  onDelete?: () => void;
 }) {
   const blank: ActDraft = { name: "", language: LANGUAGES[0].code, emoji: ACT_EMOJI[0][0], color: "terracotta", notes: "", onlyTwo: true };
   const [d, setD] = useState<ActDraft>(act ?? blank);
@@ -76,7 +71,7 @@ export function ActSheet({
               <DialogTitle className="dialog-title">{editing ? "Act settings" : "New act"}</DialogTitle>
               <DialogDescription className="dialog-desc">
                 {editing
-                  ? "Used by every scene in this act."
+                  ? "Used by every scene in this act. Archive or delete it from the act's ⋯ menu."
                   : "Who you talk to, in which language."}
               </DialogDescription>
             </div>
@@ -107,6 +102,7 @@ export function ActSheet({
               autoComplete="off"
               required
             />
+            <FieldError match="valueMissing">Give the act a name.</FieldError>
           </Field>
 
           <Field className="field">
@@ -195,38 +191,9 @@ export function ActSheet({
             </CollapsiblePanel>
           </Collapsible>
 
-          {editing && (onArchive || onDelete) && (
-            <div className="settings-section manage-act">
-              <span className="setting-label">Manage act</span>
-              <div className="flex flex-wrap gap-2.5">
-              {onArchive && (
-                <Button type="button" variant="outline" onClick={onArchive}>
-                  {act.archivedAt ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
-                  {act.archivedAt ? "Unarchive act" : "Archive act"}
-                </Button>
-              )}
-              {onDelete && (
-                <ConfirmButton
-                  title={`Delete ${act.name}?`}
-                  description={
-                    act.sceneCount
-                      ? `Its ${act.sceneCount === 1 ? "scene is" : `${act.sceneCount} scenes are`} deleted too, and this can't be undone. Archive it instead to keep them.`
-                      : "This can't be undone."
-                  }
-                  confirm="Delete act"
-                  onConfirm={onDelete}
-                  className="h-11"
-                >
-                  Delete act
-                </ConfirmButton>
-              )}
-              </div>
-            </div>
-          )}
-
           <div className="dialog-actions sticky-actions">
             <DialogClose className={buttonVariants({ variant: "outline" })}>Cancel</DialogClose>
-            <Button type="submit" disabled={!d.name.trim()}>
+            <Button type="submit">
               {editing ? "Save" : "Create act"}
             </Button>
           </div>
