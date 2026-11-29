@@ -1447,7 +1447,11 @@ body {
 .act-filter { display: flex; align-items: center; }
 .act-filter-scroll { flex: 1; min-width: 0; }
 .chip-archived { margin-right: 16px; padding: 0 14px; }
-@media (min-width: 640px) { .chip-archived { margin-left: auto; } }
+@media (min-width: 640px) {
+  /* On desktop everything fits: the archive chip simply follows the acts. */
+  .act-filter { flex-wrap: wrap; }
+  .act-filter-scroll { flex: 0 1 auto; padding-right: 8px; }
+}
 .archived-act .act-card .act-badge { filter: grayscale(0.7); }
 /* Connecting and reconnecting are in progress, not idle. */
 .status.warn { background: light-dark(#fdf0d5, #33290f); color: light-dark(#7a4d00, #f2c55c); }
