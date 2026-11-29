@@ -111,8 +111,21 @@ export function ScenesHome({
   initial?: { filter?: Filter; archivedOpen?: boolean; open?: HomeOpen };
   persist?: HomePersist;
 }) {
-  const [acts, setActs] = useState(initialActs);
+  const [actRows, setActs] = useState(initialActs);
   const [scenes, setScenes] = useState(initialScenes);
+  // With real data every scene is here, so each act's count and last activity follow moves and
+  // deletes straight away. (The design previews keep their fixture numbers.)
+  const acts = useMemo(
+    () =>
+      !persist
+        ? actRows
+        : actRows.map((a) => {
+            const its = scenes.filter((s) => s.actId === a.id);
+            const last = Math.max(0, ...its.map((s) => s.lastLineAt ?? 0));
+            return { ...a, sceneCount: its.length, lastActivityAt: last || null };
+          }),
+    [actRows, scenes, persist],
+  );
   const [filter, setFilter] = useState<Filter>(initial?.filter ?? "all");
   const [archivedOpen, setArchivedOpen] = useState(initial?.archivedOpen ?? false);
   // Whether Archived scenes is open is remembered in this browser (not in the design previews).
@@ -355,8 +368,6 @@ export function ScenesHome({
             canArchive={!isArchived(dialogScene, actById.get(dialogScene.actId))}
             onDelete={() => {
               setScenes((all) => all.filter((s) => s.id !== dialogScene.id));
-              const a = actById.get(dialogScene.actId);
-              if (a) showAct(a.id, { sceneCount: Math.max(0, a.sceneCount - 1) });
               saved(persist?.deleteScene(dialogScene.id));
             }}
             onArchive={() => archiveScene(dialogScene)}

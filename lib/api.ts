@@ -1,7 +1,7 @@
 // Server-only helpers for the history Route Handlers: reading and checking request bodies, and
 // turning lib/db.ts errors into the JSON error shape every route uses ({ error: "…" }).
 
-import { ACT_COLORS, type ActColor } from "./history";
+import { ACT_COLORS, type ActColor, type SavedSpeaker } from "./history";
 import { languageByCode } from "./languages";
 import { Conflict, NotFound, type ActInput, type ActPatch, type AppSettings, type LineInput } from "./db";
 
@@ -86,6 +86,25 @@ export function parseLine(b: Record<string, unknown>): LineInput {
     status,
     heardAt,
   };
+}
+
+/** A scene's speakers: { "<speaker key>": { n, name?, notes?, personId? } }. */
+export function parseSpeakers(v: unknown): Record<string, SavedSpeaker> {
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new BadRequest("speakers must be an object.");
+  const entries = Object.entries(v as Record<string, unknown>);
+  if (entries.length > 100) throw new BadRequest("Too many speakers.");
+  const out: Record<string, SavedSpeaker> = {};
+  for (const [key, raw] of entries) {
+    if (key.length > 200) throw new BadRequest("Speaker key is too long.");
+    if (!raw || typeof raw !== "object") throw new BadRequest("Each speaker must be an object.");
+    const s = raw as Record<string, unknown>;
+    if (typeof s.n !== "number" || !Number.isInteger(s.n) || s.n < 1 || s.n > 999) throw new BadRequest("Speaker n must be 1-999.");
+    const name = optStr(s.name, "name", 200);
+    const notes = optStr(s.notes, "notes", 2000);
+    const personId = optStr(s.personId, "personId", 100);
+    out[key] = { n: s.n, ...(name ? { name } : {}), ...(notes ? { notes } : {}), ...(personId ? { personId } : {}) };
+  }
+  return out;
 }
 
 export function parseSettings(b: Record<string, unknown>): Partial<AppSettings> {

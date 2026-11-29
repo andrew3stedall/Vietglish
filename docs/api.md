@@ -224,8 +224,8 @@ Acts, scenes and lines live in the local SQLite database ([`lib/db.ts`](../lib/d
 | `/api/acts/[id]` | PATCH | any of `name, language, emoji, color, notes, onlyTwo, archived` | `{ act }`. `409` if `language` changes while the act has any scene. Unarchiving gives its scenes a fresh 30 days. |
 | `/api/acts/[id]` | DELETE | | `204`. Deletes its scenes and lines too. |
 | `/api/scenes` | GET | `?act=<id>`, `?archived=0\|1` | `{ scenes }`, newest activity first, with `firstLine`/`lastLine` (English). Archives scenes inactive for 30 days first (at most once a minute). |
-| `/api/scenes/[id]` | GET | | `{ scene }` with `lines`, oldest first. |
-| `/api/scenes/[id]` | PATCH | any of `title` (text, or `null`/`""` for untitled), `archived`, `actId` | `{ scene }`. A title set here is never overwritten by auto-titling. Moving needs an active scene and an active act in the same language, else `409`. |
+| `/api/scenes/[id]` | GET | | `{ scene }` with `lines` (oldest first) and `speakers`. |
+| `/api/scenes/[id]` | PATCH | any of `title` (text, or `null`/`""` for untitled), `archived`, `actId`, `speakers` (`{ "<speaker key>": { n, name?, notes?, personId? } }`, replaces the stored set) | `{ scene }`. A title set here is never overwritten by auto-titling. Moving needs an active scene and an active act in the same language, else `409`. |
 | `/api/scenes/[id]` | DELETE | | `204` |
 | `/api/scenes/[id]/lines/[lineId]` | PUT | `{ seq, who, sourceText, translation, status?, heardAt, speakerKey?, speakerName?, personId? }`, plus `actId` (and optional `title`) when the scene doesn't exist yet | Saves a line, or updates it in place if that id was saved before (its `seq` and `heardAt` stay as first saved). `201` when it created the scene, else `200`, with `{ scene }`. `409` if another line in the scene has that `seq`. |
 | `/api/scenes/[id]/lines/[lineId]` | DELETE | | `204` |
