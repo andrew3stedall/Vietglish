@@ -483,6 +483,47 @@ export function updateScene(id: string, patch: ScenePatch): SceneSummary {
   });
 }
 
+// ---- auto-titles ---------------------------------------------------------------------------
+
+/** Auto-titling tries a scene at most this many times (a miss is "only greetings so far"). */
+export const MAX_TITLE_ATTEMPTS = 2;
+
+/**
+ * Take one of a scene's title attempts: false if it has a title (auto or the user's), has no lines,
+ * or has used its attempts. Counted before asking the model, so two requests can't both spend one.
+ */
+export function claimTitleAttempt(id: string): boolean {
+  const r = db()
+    .prepare(
+      `UPDATE scenes SET title_attempts = title_attempts + 1
+        WHERE id = ? AND title_source = 'none' AND line_count > 0 AND title_attempts < ?`,
+    )
+    .run(id, MAX_TITLE_ATTEMPTS);
+  return Number(r.changes) > 0;
+}
+
+/** The first lines of a scene, for its title. */
+export function titleLines(id: string, limit = 12): SavedLine[] {
+  return (
+    db()
+      .prepare(
+        `SELECT id, seq, who, speaker_key, speaker_name, person_id, source_text, translation, status, heard_at
+           FROM lines WHERE scene_id = ? ORDER BY seq LIMIT ?`,
+      )
+      .all(id, limit) as LineRow[]
+  ).map(toLine);
+}
+
+/**
+ * Save an auto title, unless the scene was renamed meanwhile. Leaves updated_at and the activity
+ * times alone, so titling never moves a scene in the list or resets its 30 days.
+ */
+export function setAutoTitle(id: string, title: string): SceneSummary | null {
+  db().prepare(`UPDATE scenes SET title = ?, title_source = 'auto' WHERE id = ? AND title_source = 'none'`).run(title, id);
+  const r = db().prepare(`${SCENE_SELECT} WHERE s.id = ?`).get(id) as SceneRow | undefined;
+  return r ? toScene(r) : null;
+}
+
 export function deleteScene(id: string): boolean {
   return tx((d) => {
     const cur = d.prepare(`SELECT act_id FROM scenes WHERE id = ?`).get(id) as { act_id: string } | undefined;

@@ -87,6 +87,8 @@ export type HomePersist = {
   prefillNotes?: (language: string) => string;
 };
 
+const ARCHIVED_OPEN_KEY = "vietglish.archivedOpen";
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** The first screen: every scene, newest first, grouped by date and filtered by act. */
@@ -113,6 +115,24 @@ export function ScenesHome({
   const [scenes, setScenes] = useState(initialScenes);
   const [filter, setFilter] = useState<Filter>(initial?.filter ?? "all");
   const [archivedOpen, setArchivedOpen] = useState(initial?.archivedOpen ?? false);
+  // Whether Archived scenes is open is remembered in this browser (not in the design previews).
+  useEffect(() => {
+    if (!persist) return;
+    try {
+      setArchivedOpen(localStorage.getItem(ARCHIVED_OPEN_KEY) === "1");
+    } catch {
+      /* private mode etc. */
+    }
+  }, [persist]);
+  const toggleArchived = (open: boolean) => {
+    setArchivedOpen(open);
+    if (!persist) return;
+    try {
+      localStorage.setItem(ARCHIVED_OPEN_KEY, open ? "1" : "0");
+    } catch {
+      /* private mode etc. */
+    }
+  };
   const [voiceId, setVoiceId] = useState(settings.voiceId);
   const [readEnglish, setReadEnglish] = useState(settings.readEnglish);
   // The voice is settled once the voice list arrives.
@@ -770,7 +790,7 @@ export function ScenesHome({
           ))}
 
         {!archivedView && !noActive && archived.length > 0 && (
-          <Collapsible open={archivedOpen} onOpenChange={setArchivedOpen} className="archived">
+          <Collapsible open={archivedOpen} onOpenChange={toggleArchived} className="archived">
             <CollapsibleTrigger className="archived-toggle">
               <Archive aria-hidden />
               <span>
