@@ -36,6 +36,7 @@ import {
   DialogTrigger,
 } from "@ui-sdk/react/dialog";
 import {
+  createScrollAreaController,
   ScrollArea,
   ScrollAreaContent,
   ScrollAreaScrollbar,
@@ -169,6 +170,8 @@ type DraftState = {
 
 type Speech = {
   order: number;
+  /** When it started being said: its lines are dated from here, so they stay in order when reopened. */
+  startedAt: number;
   generation: number;
   tracker: SentenceTracker;
   draft: DraftState;
@@ -325,6 +328,9 @@ export function Translator({ language, scene, data }: { language: string; scene:
 
   const transcriptRef = useRef<HTMLDivElement>(null);
   const bubblePositions = useRef(new Map<HTMLElement, { top: number; height: number; motion?: Animation }>());
+  const [scroller] = useState(createScrollAreaController);
+  /** When the user last touched, wheeled, pressed or keyed in the transcript. */
+  const userScrollAt = useRef(-Infinity);
 
   const turnsRef = useRef<Turn[]>([]);
   const voiceIdRef = useRef<string | null>(null);
@@ -474,6 +480,39 @@ export function Translator({ language, scene, data }: { language: string; scene:
       );
     }
   }, [turns]);
+
+  // A line's speaker label can merge it into the speech above, so the transcript briefly gets
+  // shorter. If more lands before the browser's clamped scroll is handled, the scroll area takes it
+  // for the user scrolling up and stops following. Only the user lets go: follow again otherwise.
+  const markUserScroll = () => {
+    userScrollAt.current = performance.now();
+  };
+  useEffect(() => {
+    const root = transcriptRef.current?.closest<HTMLElement>(".transcript");
+    if (!root) return;
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    // Wait out the scroll event that let go, then follow again unless the user has stepped in since.
+    const refollow = (delay: number) => {
+      const t = setTimeout(() => {
+        timers.delete(t);
+        if (root.hasAttribute("data-sticking") || performance.now() - userScrollAt.current < 1000) return;
+        scroller.scrollToEnd();
+        if (delay < 200) refollow(200);
+      }, delay);
+      timers.add(t);
+    };
+    let was = root.hasAttribute("data-sticking");
+    const watch = new MutationObserver(() => {
+      const now = root.hasAttribute("data-sticking");
+      if (was && !now) refollow(16);
+      was = now;
+    });
+    watch.observe(root, { attributes: true, attributeFilter: ["data-sticking"] });
+    return () => {
+      watch.disconnect();
+      timers.forEach(clearTimeout);
+    };
+  }, [scroller]);
 
   // ---- setup -------------------------------------------------------------
   useEffect(() => {
@@ -1199,6 +1238,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
     if (!speech) {
       speech = {
         order: nextId.current,
+        startedAt: Date.now(),
         generation: pauseCount.current,
         tracker: new SentenceTracker(),
         draft: emptyDraft(),
@@ -1217,7 +1257,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
       speech.live = { id, text, dir };
       // Hands-free speaker identification comes with the committed audio.
       putTurn({
-        id, order: speech.order, who: whoOf(lang), source: text, translation: "",
+        id, order: speech.order, at: speech.startedAt, who: whoOf(lang), source: text, translation: "",
         status: "translating", live, pending: mode === "auto",
       });
     } else {
@@ -1255,7 +1295,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
       resetDraft(speech);
       speech.live = null;
       addTurn({
-        id, order: speech.order, who: whoOf(lang), source: sentence, translation: job?.out ?? "",
+        id, order: speech.order, at: speech.startedAt, who: whoOf(lang), source: sentence, translation: job?.out ?? "",
         status: "translating", pending: segment.mode === "auto",
       }, false);
       speech.tracker.add(id, sentence);
@@ -1309,7 +1349,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
             ? shown.text
             : undefined;
           addTurn({
-            id, order: speech.order, who: guess, source, translation: job?.out ?? "",
+            id, order: speech.order, at: speech.startedAt, who: guess, source, translation: job?.out ?? "",
             status: "translating", draft: carried, pending: voiceCheck,
           }, spoken);
           runTurn(id, source, job);
@@ -1799,7 +1839,16 @@ export function Translator({ language, scene, data }: { language: string; scene:
         onClose={() => setEditing(null)}
       />
 
-      <ScrollArea stickToEnd className="transcript">
+      <ScrollArea
+        stickToEnd
+        controller={scroller}
+        className="transcript"
+        onWheel={markUserScroll}
+        onTouchStart={markUserScroll}
+        onTouchMove={markUserScroll}
+        onPointerDown={markUserScroll}
+        onKeyDown={markUserScroll}
+      >
         <ScrollAreaViewport role="region" aria-label="Conversation" tabIndex={0}>
           <ScrollAreaContent ref={transcriptRef}>
             {turns.length === 0 && (

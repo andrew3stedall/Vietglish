@@ -285,8 +285,8 @@ type SceneRow = {
 const ENGLISH = `CASE WHEN who = 'them' THEN coalesce(translation, source_text) ELSE source_text END`;
 const SCENE_SELECT = `
   SELECT s.*,
-    (SELECT ${ENGLISH} FROM lines WHERE scene_id = s.id ORDER BY seq ASC  LIMIT 1) AS first_line,
-    (SELECT ${ENGLISH} FROM lines WHERE scene_id = s.id ORDER BY seq DESC LIMIT 1) AS last_line
+    (SELECT ${ENGLISH} FROM lines WHERE scene_id = s.id ORDER BY heard_at ASC, seq ASC LIMIT 1) AS first_line,
+    (SELECT ${ENGLISH} FROM lines WHERE scene_id = s.id ORDER BY heard_at DESC, seq DESC LIMIT 1) AS last_line
   FROM scenes s`;
 
 function toScene(r: SceneRow): SceneSummary {
@@ -470,7 +470,7 @@ export function getScene(
     db()
       .prepare(
         `SELECT id, seq, who, speaker_key, speaker_name, person_id, source_text, translation, status, heard_at
-           FROM lines WHERE scene_id = ? ORDER BY seq`,
+           FROM lines WHERE scene_id = ? ORDER BY heard_at, seq`,
       )
       .all(id) as LineRow[]
   ).map(toLine);
@@ -552,7 +552,7 @@ export function titleLines(id: string, limit = 12): SavedLine[] {
     db()
       .prepare(
         `SELECT id, seq, who, speaker_key, speaker_name, person_id, source_text, translation, status, heard_at
-           FROM lines WHERE scene_id = ? ORDER BY seq LIMIT ?`,
+           FROM lines WHERE scene_id = ? ORDER BY heard_at, seq LIMIT ?`,
       )
       .all(id, limit) as LineRow[]
   ).map(toLine);

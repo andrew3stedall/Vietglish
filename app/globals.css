@@ -218,6 +218,8 @@ body {
 }
 .transcript [data-slot="scroll-area-content"] {
   position: relative;
+  /* Bubbles sliding up must not stretch the scroll height, or the transcript stops following the bottom. */
+  overflow-y: clip;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
