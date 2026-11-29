@@ -326,6 +326,8 @@ export function Translator({ language, scene, data }: { language: string; scene:
   const lineIds = useRef(new Map<number, string>());
   const savedSig = useRef(new Map<number, string>());
   const loadedKeys = useRef(new Set<string>());
+  // Lines just loaded from a saved scene, until they're in `turns` (the save effect waits for them).
+  const loadingRef = useRef<Turn[] | null>(null);
   const [store] = useState<SceneStore | null>(() =>
     data
       ? createSceneStore({
@@ -335,12 +337,52 @@ export function Translator({ language, scene, data }: { language: string; scene:
           onSaved: (s, byLine) => {
             setArchived(s.archivedAt !== null);
             // A new line brings the scene and its act back from Archived.
-            if (byLine) setActArchived(false);
+            if (byLine) {
+              setActArchived(false);
+              maybeTitleRef.current(s.lineCount);
+            }
           },
           onError: (msg) => setError(msg),
         })
       : null,
   );
+
+  // ---- auto-title -------------------------------------------------------------
+  // A scene names itself once it's a real back-and-forth (6 lines across 2 speeches), or when you
+  // leave it untitled. The server decides whether it still needs one and allows two tries.
+  const titleRef = useRef(title);
+  titleRef.current = title;
+  const titleAsked = useRef(false); // at the 6-line mark, once per visit
+  const leaveAsked = useRef(false); // on the way out
+  const applyTitle = (s: { title: string | null; titleSource: string } | null) => {
+    if (s?.title && s.titleSource === "auto" && titleRef.current.source === "none") {
+      setTitle({ text: s.title, source: "auto" });
+    }
+  };
+  const speechCount = () =>
+    groupSpeeches(
+      turnsRef.current.filter((t) => t.status !== "translating" && !t.pending),
+      (t) => (t.who === "me" ? "me" : `them:${t.speaker ? resolveSpeaker(t.speaker) : ""}`),
+      () => undefined,
+    ).length;
+  const maybeTitleRef = useRef((_lineCount: number) => {});
+  maybeTitleRef.current = (lineCount) => {
+    if (!store || titleAsked.current || titleRef.current.source !== "none") return;
+    if (lineCount < 6 || speechCount() < 2) return;
+    titleAsked.current = true;
+    store.requestTitle().then(applyTitle, () => {});
+  };
+  useEffect(() => {
+    if (!store) return;
+    const leave = () => {
+      if (!leaveAsked.current && titleRef.current.source === "none" && turnsRef.current.length > 0) {
+        leaveAsked.current = true;
+        store.titleOnLeave();
+      }
+    };
+    window.addEventListener("pagehide", leave);
+    return () => window.removeEventListener("pagehide", leave);
+  }, [store]);
 
   turnsRef.current = turns;
   voiceIdRef.current = voiceId;
@@ -680,6 +722,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
     setSpeakers(sp);
     nextId.current = Math.max(nextId.current, ...lines.map((l) => l.seq + 1));
     for (const t of loaded) savedSig.current.set(t.id, JSON.stringify(lineOf(t)));
+    loadingRef.current = loaded;
     turnsRef.current = loaded;
     setTurns(loaded);
   };
@@ -689,6 +732,11 @@ export function Translator({ language, scene, data }: { language: string; scene:
   // drafts and lines still waiting for the voice check aren't saved; a line taken off screen is deleted.
   useEffect(() => {
     if (!store || demoRef.current) return;
+    // The loaded lines aren't in `turns` yet: comparing now would delete them all as "removed".
+    if (loadingRef.current) {
+      if (turns !== loadingRef.current) return;
+      loadingRef.current = null;
+    }
     const live = new Set<number>();
     for (const t of turns) {
       live.add(t.id);
@@ -1308,6 +1356,15 @@ export function Translator({ language, scene, data }: { language: string; scene:
           href={scene.backHref}
           className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "back no-underline")}
           aria-label="All scenes"
+          onClick={(e) => {
+            // Leaving an untitled scene names it; wait a moment so the list shows the new title.
+            if (!store?.exists || leaveAsked.current || title.source !== "none" || turns.length === 0) return;
+            e.preventDefault();
+            leaveAsked.current = true;
+            Promise.race([store.requestTitle(), new Promise((r) => setTimeout(r, 2500))]).finally(() =>
+              window.location.assign(scene.backHref),
+            );
+          }}
         >
           <ChevronLeft aria-hidden />
         </a>

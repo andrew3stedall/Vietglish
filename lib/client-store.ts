@@ -145,5 +145,16 @@ export function createSceneStore(opts: {
       run(async () => {
         if (exists) await api(base, "DELETE");
       }),
+    /** Ask the server to auto-title the scene (after the saves queued before it). Null if it didn't. */
+    requestTitle: () =>
+      chain.then(async () => {
+        if (!exists) return null;
+        const r = await api<{ scene: SceneSummary; titled: boolean }>(`${base}/title`, "POST").catch(() => null);
+        return r?.titled ? r.scene : null;
+      }),
+    /** Leaving the page: a request that outlives it. */
+    titleOnLeave: () => {
+      if (exists) navigator.sendBeacon(`${base}/title`);
+    },
   };
 }
