@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { Act, SceneSummary, StoredSettings } from "@/lib/history";
+import type { Act, SceneSummary, SearchResult, StoredSettings } from "@/lib/history";
 import { languageByCode } from "@/lib/languages";
 import { api, forgetLegacyNotes, legacyNotes, newId, saveSettings, withLegacySettings } from "@/lib/client-store";
 import { ScenesHome, type HomePersist } from "./scenes-home";
 import { fetchMyVoice, fetchPeople, type MyVoice, type Person } from "./people";
 import type { Voice } from "./app-settings";
+
+const searchScenes = (q: string) =>
+  api<{ results: SearchResult[] }>(`/api/search?q=${encodeURIComponent(q)}`).then((r) => r.results);
 
 /** `/` with real data: the scenes list, saving every change through the history routes. */
 export function Home({ acts, scenes, settings }: { acts: Act[]; scenes: SceneSummary[]; settings: StoredSettings }) {
@@ -80,6 +83,7 @@ export function Home({ acts, scenes, settings }: { acts: Act[]; scenes: SceneSum
       onStartScene={(actId) => window.location.assign(`/scenes/new?act=${encodeURIComponent(actId)}`)}
       settings={{ voices, voiceId, readEnglish, myVoice, people }}
       persist={persist}
+      search={searchScenes}
     />
   );
 }

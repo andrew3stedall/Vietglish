@@ -796,6 +796,27 @@ export function Translator({ language, scene, data }: { language: string; scene:
     if (!loadingRef.current) saveSpeakersRef.current();
   }, [speakers, turns]);
 
+  // Opened from a search result (/scenes/<id>#line-<seq>): show that line, highlighted for a moment.
+  const [foundLine, setFoundLine] = useState<number | null>(null);
+  const foundDone = useRef(false);
+  useEffect(() => {
+    if (foundDone.current || !turns.length) return;
+    const m = /^#line-(\d+)$/.exec(window.location.hash);
+    foundDone.current = true;
+    if (!m) return;
+    const seq = Number(m[1]);
+    // After the list has drawn (and stuck to the end once), bring the line into view.
+    const t = setTimeout(() => {
+      document.getElementById(`line-${seq}`)?.scrollIntoView({ block: "center" });
+      setFoundLine(seq);
+    }, 150);
+    const off = setTimeout(() => setFoundLine(null), 4000);
+    return () => {
+      clearTimeout(t);
+      clearTimeout(off);
+    };
+  }, [turns.length]);
+
   /** Save an app-wide preference (voice, Read English, hands-free). */
   const persistSetting = (patch: Parameters<typeof saveSettings>[0]) => {
     if (data) saveSettings(patch).catch((err: Error) => setError(`Couldn't save the setting: ${err.message}`));
@@ -1712,7 +1733,8 @@ export function Translator({ language, scene, data }: { language: string; scene:
                       return (
                         <article
                           key={t.id}
-                          className={cn("turn line", t.who, t.status === "error" && "error")}
+                          id={`line-${t.id}`}
+                          className={cn("turn line", t.who, t.status === "error" && "error", foundLine === t.id && "found")}
                           title={t.at !== undefined ? fullTime(t.at) : undefined}
                         >
                           {hasHead && (
