@@ -8,6 +8,7 @@ import {
   ArrowDown,
   AudioLines,
   ChevronLeft,
+  Download,
   Ear,
   FolderInput,
   Mic,
@@ -78,7 +79,7 @@ import {
   type SavedSpeaker,
   type StoredSettings,
 } from "@/lib/history";
-import { createSceneStore, newId, saveSettings, withLegacySettings, type SceneStore } from "@/lib/client-store";
+import { createSceneStore, exportHref, newId, saveSettings, withLegacySettings, type SceneStore } from "@/lib/client-store";
 
 /** When the translator is a saved scene: its title and act fill the header (see lib/history.ts). */
 export type SceneChrome = {
@@ -267,6 +268,8 @@ export function Translator({ language, scene, data }: { language: string; scene:
   const [archived, setArchived] = useState(scene.archived ?? false);
   const [actArchived, setActArchived] = useState(scene.actArchived ?? false);
   const [editingAct, setEditingAct] = useState(false);
+  /** On the server (a new scene is, once its first line is saved): it can be exported. */
+  const [saved, setSaved] = useState(data?.exists ?? false);
   const [toast] = useState(() => createToaster());
   useEffect(() => () => toast.dismiss(), [toast]);
   const act = sceneAct;
@@ -338,6 +341,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
           exists: data.exists,
           actId: scene.act.id,
           onSaved: (s, byLine) => {
+            setSaved(true);
             setArchived(s.archivedAt !== null);
             // A new line brings the scene and its act back from Archived.
             if (byLine) {
@@ -1525,6 +1529,16 @@ export function Translator({ language, scene, data }: { language: string; scene:
                 {archived || actArchived ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
                 {actArchived ? "Unarchive act" : archived ? "Unarchive" : "Archive"}
               </Button>
+              {data && saved && (
+                <a
+                  href={exportHref(data.id)}
+                  download
+                  className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-11 no-underline")}
+                >
+                  <Download aria-hidden />
+                  Export
+                </a>
+              )}
             </div>
             <div className="settings-section">
               <Button

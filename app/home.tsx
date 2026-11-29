@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Act, SceneSummary, SearchResult, StoredSettings } from "@/lib/history";
 import { languageByCode } from "@/lib/languages";
-import { api, forgetLegacyNotes, legacyNotes, newId, saveSettings, withLegacySettings } from "@/lib/client-store";
+import { api, exportHref, forgetLegacyNotes, legacyNotes, newId, saveSettings, withLegacySettings } from "@/lib/client-store";
 import { ScenesHome, type HomePersist } from "./scenes-home";
 import { fetchMyVoice, fetchPeople, type MyVoice, type Person } from "./people";
 import type { Voice } from "./app-settings";
@@ -71,6 +71,7 @@ export function Home({ acts, scenes, settings }: { acts: Act[]; scenes: SceneSum
         .catch(() => null)
         .then(() => fetchPeople().then(setPeople, () => {})),
     prefillNotes: (code) => legacyNotes(languageByCode(code)),
+    exportHref,
   }));
 
   if (now === null) return null;
