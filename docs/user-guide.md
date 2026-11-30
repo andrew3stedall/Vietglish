@@ -50,7 +50,7 @@ How to use Vietglish in a real conversation. Everything here applies to every la
 | <kbd>Space</kbd> | Hold to talk from the keyboard, unless a field, switch or menu has focus. With the talk button focused, <kbd>Enter</kbd> works like a tap. |
 | **Play again / Stop** | On each of your lines: hear it again, or stop it while it plays. |
 | **Try again** | On a line that couldn't be translated: translate it again. |
-| **Tap a line** | Once a line is finished (not while it's still being said or translated): **Edit line** opens. Fix what the app heard and **Save** to translate it again (it isn't read aloud), or **Delete line** to take out noise or chatter that isn't part of the scene. **Undo** in the message that follows puts it back. On a computer, the ✎ beside a line on hover does the same. |
+| **Tap a line** | Once a line is finished (not while it's still being said or translated): **Edit line** opens. Fix what the app heard and **Save** to translate it again (it isn't read aloud), or **Delete line** to take out noise or chatter that isn't part of the scene. **Undo** in the message that follows puts it back. The ✎ beside each finished line does the same (on a computer it shows when you point at the line). |
 | **Speaker tag** | On their lines: name that person, or correct a voice match. See [Several people talking](#several-people-talking). |
 
 **Scene settings (⚙)** shows the scene's act with **Edit act**, plus **Rename**, **Move…**, **Archive** and **Delete scene…**, and a link to **App settings**.
