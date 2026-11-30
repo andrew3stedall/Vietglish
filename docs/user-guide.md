@@ -50,6 +50,7 @@ How to use Vietglish in a real conversation. Everything here applies to every la
 | <kbd>Space</kbd> | Hold to talk from the keyboard, unless a field, switch or menu has focus. With the talk button focused, <kbd>Enter</kbd> works like a tap. |
 | **Play again / Stop** | On each of your lines: hear it again, or stop it while it plays. |
 | **Try again** | On a line that couldn't be translated: translate it again. |
+| **Tap a line** | Once a line is finished (not while it's still being said or translated): **Edit line** opens. Fix what the app heard and **Save** to translate it again (it isn't read aloud), or **Delete line** to take out noise or chatter that isn't part of the scene. **Undo** in the message that follows puts it back. On a computer, the ✎ beside a line on hover does the same. |
 | **Speaker tag** | On their lines: name that person, or correct a voice match. See [Several people talking](#several-people-talking). |
 
 **Scene settings (⚙)** shows the scene's act with **Edit act**, plus **Rename**, **Move…**, **Archive** and **Delete scene…**, and a link to **App settings**.
@@ -183,7 +184,7 @@ Without a note, Claude uses the earlier conversation as a guide and otherwise ch
 
 ## What is and isn't kept
 
-- Every scene is saved on the computer running the app, line by line, as soon as each line is translated: what was heard, its translation, the time and who said it. Acts and app settings are saved there too. Nothing is deleted unless you delete it. See [Privacy](../README.md#privacy-in-one-paragraph).
+- Every scene is saved on the computer running the app, line by line, as soon as each line is translated: what was heard, its translation, the time and who said it. Acts and app settings are saved there too. Nothing is deleted unless you delete it: a whole scene, or [a single line](#controls). A line you edit is saved again with its new words and translation. See [Privacy](../README.md#privacy-in-one-paragraph).
 - Lines still being translated, and the live text while someone is talking, aren't saved.
 - Voices you chose to remember, and your own voice, are kept as voiceprints in `data/voiceprints.json` on the computer running the app, until you **Forget** them or delete the file.
 - See [Configuration → Where settings live](configuration.md#where-settings-live).

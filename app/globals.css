@@ -218,8 +218,9 @@ body {
 }
 .transcript [data-slot="scroll-area-content"] {
   position: relative;
-  /* Bubbles sliding up must not stretch the scroll height, or the transcript stops following the bottom. */
-  overflow-y: clip;
+  /* Bubbles sliding up must not stretch the scroll height, or the transcript stops following the bottom.
+     Sideways: a line's edit button sits beside its bubble and must not widen the page on narrow phones. */
+  overflow: clip;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -1598,4 +1599,37 @@ mark {
   outline: 3px solid var(--brand);
   outline-offset: 2px;
   transition: outline-color 0.6s;
+}
+
+/* A finished line: tap it (or its edit button) to fix what was heard or delete it. */
+.turn.editable { position: relative; }
+.line-edit {
+  position: absolute;
+  top: 2px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+  transition: opacity 0.12s;
+}
+.line-edit svg { width: 18px; height: 18px; }
+.speech.them .line-edit { inset-inline-start: calc(100% + 2px); }
+.speech.me .line-edit { inset-inline-end: calc(100% + 2px); }
+.line-edit:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+  outline: 3px solid var(--brand);
+  outline-offset: -3px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .turn.editable { cursor: pointer; }
+  .turn.editable:hover .line-edit { opacity: 1; pointer-events: auto; }
+  .line-edit:hover { background: var(--subtle); color: var(--text); }
 }

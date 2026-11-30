@@ -67,6 +67,7 @@ import { DeleteSceneDialog, MoveDialog, RenameDialog } from "./scene-dialogs";
 import { Toast, ToastAction, ToastDescription, ToastRegion, ToastTitle, createToaster } from "@ui-sdk/react/toast";
 import { AppSettingsSheet } from "./app-settings";
 import { ActSheet } from "./act-sheet";
+import { LineDialog } from "./line-dialog";
 import {
   clockTime,
   dayLabel,
@@ -348,6 +349,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
   const [people, setPeople] = useState<Person[]>([]);
   const [myVoice, setMyVoice] = useState<MyVoice | null>(null);
   const [editing, setEditing] = useState<string | null>(null); // speaker key in the dialog
+  const [editingLine, setEditingLine] = useState<number | null>(null); // turn id in the line dialog
   const [turns, setTurns] = useState<Turn[]>([]);
   const [voices, setVoices] = useState<Voice[]>([]);
   const [voiceId, setVoiceId] = useState<string | null>(null);
@@ -1254,6 +1256,44 @@ export function Translator({ language, scene, data }: { language: string; scene:
     else if (readEnglishRef.current) speakEnglish(w.out, id);
   }
 
+  /**
+   * Finished: no longer being said, translated, or waiting for the voice check, so nothing that is
+   * still listening will change it. Only these can be edited or deleted.
+   */
+  const settledTurn = (t: Turn) =>
+    !t.live && !t.pending && t.status !== "translating" && t.at !== undefined && (workRef.current.get(t.id)?.committed ?? true);
+
+  /** Correct what was heard in a finished line, and translate it again (without reading it aloud). */
+  const editLine = (id: number, text: string) => {
+    const t = turnsRef.current.find((x) => x.id === id);
+    if (!t || !settledTurn(t) || text === t.source) return;
+    let w = workRef.current.get(id);
+    if (!w) workRef.current.set(id, (w = { rev: 0, who: t.who, committed: true, spoken: true, out: null }));
+    w.spoken = true;
+    if (playingId === id) interruptPlayback();
+    retranslate(id, text, true);
+  };
+
+  /** Take a finished line out of the scene (it was noise, or nothing to do with it). It can be put back. */
+  const deleteLine = (id: number) => {
+    const t = turnsRef.current.find((x) => x.id === id);
+    if (!t || !settledTurn(t)) return;
+    if (playingId === id) interruptPlayback();
+    removeTurns([id]);
+    const words = t.source.length > 60 ? `${t.source.slice(0, 57).trimEnd()}…` : t.source;
+    toast("Line deleted", {
+      description: `“${words}”`,
+      action: {
+        label: "Undo",
+        onAction: () => {
+          if (turnsRef.current.some((x) => x.id === id)) return;
+          workRef.current.set(id, { rev: 0, who: t.who, committed: true, spoken: true, out: t.status === "done" ? t.translation : null });
+          putTurn(t);
+        },
+      },
+    });
+  };
+
   const retryTurn = (t: Turn) => {
     const w = workRef.current.get(t.id);
     if (w) w.spoken = false;
@@ -1859,6 +1899,24 @@ export function Translator({ language, scene, data }: { language: string; scene:
         backupHref="/api/backup"
       />
 
+      <LineDialog
+        line={(() => {
+          const t = editingLine === null ? undefined : turns.find((x) => x.id === editingLine);
+          if (!t) return null;
+          return {
+            who: t.who,
+            label: t.who === "me" ? "You" : (speakerLabel(t.speaker) ?? "Them"),
+            time: t.at !== undefined ? fullTime(t.at) : undefined,
+            source: t.source,
+            lang: t.who === "me" ? "en" : lang.code,
+            langName: t.who === "me" ? "English" : lang.name,
+          };
+        })()}
+        onSave={(text) => editingLine !== null && editLine(editingLine, text)}
+        onDelete={() => editingLine !== null && deleteLine(editingLine)}
+        onClose={() => setEditingLine(null)}
+      />
+
       <SpeakerDialog
         speakerKey={editing ? resolveSpeaker(editing) : null}
         examples={{ name: lang.nameExample, notes: lang.notesPlaceholder }}
@@ -1956,6 +2014,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
                       const hasTranslation = !!(t.translation || t.draft);
                       const hasHead = t.live || t.status === "translating";
                       const canPlay = t.who === "me" && t.status === "done" && !!t.translation;
+                      const canEdit = settledTurn(t);
                       return (
                         <article
                           key={t.id}
@@ -1968,9 +2027,26 @@ export function Translator({ language, scene, data }: { language: string; scene:
                             t.status === "error" && "error",
                             t.live && "live",
                             foundLine === t.id && "found",
+                            canEdit && "editable",
                           )}
                           title={t.at !== undefined ? fullTime(t.at) : undefined}
+                          onClick={(e) => {
+                            // Tap a finished line to fix or delete it; not its buttons, or after selecting text.
+                            if (!canEdit || (e.target as HTMLElement).closest("button, a, summary, details")) return;
+                            if (window.getSelection()?.isCollapsed === false) return;
+                            setEditingLine(t.id);
+                          }}
                         >
+                          {canEdit && (
+                            <ButtonPrimitive
+                              className="line-edit"
+                              aria-label={`Edit or delete: ${t.source}`}
+                              title="Edit or delete this line"
+                              onClick={() => setEditingLine(t.id)}
+                            >
+                              <Pencil aria-hidden />
+                            </ButtonPrimitive>
+                          )}
                           {hasHead && (
                             <div className="line-head">
                               {t.live ? (
