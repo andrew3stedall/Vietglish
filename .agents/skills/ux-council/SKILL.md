@@ -67,9 +67,11 @@ use the reference scores as the yardstick each round.
 Done when every reviewer gives this app at least the target in every category
 and scores it at or above every reference app.
 
-Stage reviewers to save usage: run the fastest council member alone until it
-is satisfied, then add the next, then the slowest. A slow reviewer must never
-hold up a round.
+Start every council member in parallel each round, at high effort. Do not
+stage them or let one reviewer gate the others: a single reviewer's taste
+drifts and flip-flops between rounds. Average their scores per category and
+fix the problems they agree on first. If the user asks for staging, confirm
+that is what they mean before running one reviewer alone.
 
 Stop after 8 rounds without reaching the goal and report where scores stalled.
 
@@ -79,6 +81,7 @@ work mergeable: start a new worktree and stack the new PR on the previous one.
 ## Report
 
 In the PR description (or final reply if there is no PR), put a council table
-with one row per reviewer and category per round, the reference scores
-alongside, and before/after screenshots annotated with arrows and a short
-note on each change, so the user can see what improved at a glance.
+with one row per reviewer and category per round, an average row, the
+reference scores alongside, and before/after screenshots annotated with
+arrows and a short note on each change, so the user can see what improved
+at a glance.
