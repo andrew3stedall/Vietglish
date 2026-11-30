@@ -13,7 +13,7 @@
 // Scribe still writes out other languages it thinks it hears. Within those two, Scribe's tag is
 // unreliable on short English ("Ok, sure." comes back tagged vi), so hands-free then decides the
 // side from the text instead, except for a language written in the same letters as English
-// (Mauritian Creole), where the tag is all there is. Audio captured while the new socket connects is queued, not lost.
+// (Mauritian Creole, Filipino), where the tag is all there is. Audio captured while the new socket connects is queued, not lost.
 //
 // Exception: the session listening to *them* ("them" or "auto") is parked rather than closed
 // while you hold the talk button or while the voice plays. A parked session is fed silence
@@ -273,7 +273,7 @@ class Session {
 
   /**
    * With "Only … + English", the tag is dropped and the text decides, except for a language written in the same
-   * letters as English (Mauritian Creole): there the text can't tell, so the tag is the only guess.
+   * letters as English (Mauritian Creole, Filipino): there the text can't tell, so the tag is the only guess.
    */
   private textOnly(code: string | null | undefined) {
     return this.language.letters ? null : code;

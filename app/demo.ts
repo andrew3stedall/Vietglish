@@ -114,6 +114,21 @@ const lines = {
     m2: ["Just a small one for me, I'm driving later.", "Enn tigit selman pou mwa, apre mo bizin kondir."],
     live: ["Eski to lib demin? Vinn bazar ar mwa", "Are you free tomorrow? Come to the market with me"],
   },
+  fil: {
+    elder: "Lola Nena",
+    elderNotes: "partner's grandmother, call her Lola; use po",
+    t1: [
+      ["Kumain ka na ba, anak?", "Have you eaten yet, dear?"],
+      ["Nagluto ako ng sinigang.", "I made sinigang."],
+    ],
+    m1: [
+      ["Not yet, it smells amazing.", "Hindi pa po, ang bango po, Lola!"],
+      ["Thank you so much!", "Maraming salamat po!"],
+    ],
+    t2: ["Upo ka dito, kukuha ako ng beer para sa 'yo.", "Sit here, I'll grab you a beer."],
+    m2: ["Just a small one for me, I'm driving later.", "Konti lang po sa akin, magda-drive pa po ako mamaya."],
+    live: ["Libre ka ba bukas? Samahan mo ako sa palengke", "Are you free tomorrow? Come to the market with me"],
+  },
 } as const;
 
 export function demoState(name: string, lang: Language): DemoState | null {

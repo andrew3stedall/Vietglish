@@ -51,7 +51,7 @@ On Opus 5 / 5.5, Sonnet 5.5 and Fable / Mythos 5.x, requests turn on Anthropic's
 | `eleven_v4_turbo` | Built for real-time conversation, ~100 ms model latency, half the price. ElevenLabs' docs don't explicitly confirm it on the streaming endpoint this app uses, so try it. If you get an error, switch back. |
 | `eleven_flash_v2_5` | Older low-latency model, also supports Vietnamese. |
 
-All three support Vietnamese. The v4 models also list Hindi and Thai (`eleven_flash_v2_5` doesn't have Thai). The app sends the act's language as `language_code` (`vi`, `hi`, `th`). Mauritian Creole isn't on any ElevenLabs list, so it is sent as French (`fr`) and your voice reads it with a French accent (see [Known gaps](development.md#known-gaps-and-assumptions)).
+All three support Vietnamese. The v4 models also list Hindi, Thai and Filipino (`eleven_flash_v2_5` doesn't have Thai). The app sends the act's language as `language_code` (`vi`, `hi`, `th`, `fil`; `eleven_v4` rejects `tl` for Tagalog). Mauritian Creole isn't on any ElevenLabs list, so it is sent as French (`fr`) and your voice reads it with a French accent (see [Known gaps](development.md#known-gaps-and-assumptions)).
 
 ## Speech-to-text settings
 
