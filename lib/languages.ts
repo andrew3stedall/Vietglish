@@ -10,7 +10,7 @@ export type Language = {
   brand: [string, string];
   /** The language's English name. */
   name: string;
-  /** ISO 639-1 code, or ISO 639-3 when the language has no two-letter one ("mfe"). Stored on acts and scenes, sent to /api/translate and /api/tts. */
+  /** ISO 639-1 code, or ISO 639-3 when the language has no two-letter one ("mfe", "fil"). Stored on acts and scenes, sent to /api/translate and /api/tts. */
   code: string;
   /**
    * ISO 639-1 code that ElevenLabs hears and speaks this language as, when it doesn't support the
@@ -97,6 +97,22 @@ export const LANGUAGES: Language[] = [
         "Speech recognition has no Mauritian Creole and hears it as French, so expect Creole written in French spelling or bent into similar-sounding French words (\"mo pa kone\" as \"moi pas connais\"), plus homophones and run-on sentences. Mauritians also switch into French and English mid-sentence; treat the whole utterance as one thought. Infer what was most likely said from the conversation so far and translate that.",
       fromEnglish:
         "English to Mauritian Creole: write natural spoken Mauritian Creole (Kreol Morisien), not French and not Réunion or Seychelles Creole, in the standard spelling (Lortograf Kreol Morisien: mo, to, li, nou, zot, pe, pou, finn, ki manyer). Keep the French and English words Mauritians actually use. Use ou with elders and people I don't know well and to with family and friends my own age, following the relationship described in the speaker notes and earlier turns, addressing whoever spoke to me last unless I say otherwise; with no other signal, use ou and be warm and polite. Spell out numbers, times and amounts the way someone would say them aloud.",
+    },
+  },
+  {
+    slug: "taglish",
+    brand: ["Ta", "glish"],
+    name: "Filipino",
+    code: "fil",
+    // Filipino (standard Tagalog) is written in the same letters as English, so hands-free goes by Scribe's tag.
+    letters: null,
+    notesPlaceholder: "e.g. my partner's grandmother, call her Lola; use po",
+    nameExample: "Lola Nena",
+    prompt: {
+      recognition:
+        "Speech recognition makes mistakes, especially homophones, run-on sentences, words split or joined in the wrong place (\"nag aral\" for \"nag-aral\"), and English words in Filipino spelling or Filipino words in English spelling. Filipinos switch freely between Filipino and English mid-sentence (Taglish); treat the whole utterance as one thought. Infer what was most likely said from the conversation so far and translate that.",
+      fromEnglish:
+        "English to Filipino: write natural spoken Filipino (Tagalog) the way people in Manila actually talk, keeping the English words Filipinos use every day (phone, office, traffic, okay...), not formal or textbook Tagalog. Use po and opo, and kayo or nila for one person, with elders and people I don't know well, and ikaw and no po with friends and family my own age, following the relationship described in the speaker notes and earlier turns. Use kin terms and titles (Lola/Lolo, Tita/Tito, Ate/Kuya...) the way Filipinos do, addressing whoever spoke to me last unless I say otherwise; with no other signal, use po and be warm and polite. Write numbers, times and prices the way someone would say them aloud: Filipinos often say these in English.",
     },
   },
 ];
