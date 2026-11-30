@@ -1,6 +1,8 @@
 # User guide
 
-How to use Vietglish in a real conversation. Everything here applies to every language (Vietnamese, Hindi…); only the language changes.
+How to use Vietglish in a real conversation. Everything here applies to every language (Vietnamese, Hindi, Thai, Mauritian Creole); only the language changes.
+
+**Mauritian Creole** works less well than the others. ElevenLabs can't hear or speak it, so the app treats it as French: what they say is heard as French and then turned into English, and your replies are written in Creole but your voice reads them with a French accent. Teach the app your voice early (hold the button a few times), because in hands-free it can't tell Creole from English by the letters.
 
 ## Acts and scenes
 
@@ -57,7 +59,7 @@ How to use Vietglish in a real conversation. Everything here applies to every la
 | Setting | What it does |
 | --- | --- |
 | **Language** | The act's other language. Fixed once the act has a scene; make another act for another language. |
-| **Who am I talking to?** | A short note sent with every translation so Claude picks the right pronouns, politeness and tone (Vietnamese anh/chị/cô…, Hindi आप/तुम and -जी). In Hindi, saying whether you're a man or a woman helps too, since Hindi verbs change with gender. |
+| **Who am I talking to?** | A short note sent with every translation so Claude picks the right pronouns, politeness and tone (Vietnamese anh/chị/cô…, Hindi आप/तुम and -जी). In Hindi and Thai, saying whether you're a man or a woman helps too: Hindi verbs change with gender, and Thai uses ผม/ครับ for a man and ฉัน/ค่ะ for a woman. Without it, the app assumes you're a man. |
 | **Only Vietnamese + English** | On by default. Speech-to-text only considers the act's language and English, so it stops guessing other languages. Turn it off if someone switches to a third language. See [Only two languages](#only-two-languages). |
 
 **App settings** (⚙ on the list, or from scene settings) apply to every act:

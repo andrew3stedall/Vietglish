@@ -1,5 +1,5 @@
 import { ELEVEN_BASE, elevenKey, missingKeyResponse } from "@/lib/elevenlabs";
-import { languageByCode } from "@/lib/languages";
+import { languageByCode, speechCode } from "@/lib/languages";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,7 +33,7 @@ export async function POST(req: Request) {
       body: JSON.stringify({
         text: text.slice(0, 2000),
         model_id: MODEL,
-        language_code: lang.code,
+        language_code: speechCode(lang),
       }),
       signal: req.signal,
     },

@@ -2,7 +2,7 @@
 //
 // The mic stays open while translate mode is on and is streamed as 16 kHz PCM to one
 // Scribe session at a time. Each session has a fixed mode:
-//   "them" - expect their language (Vietnamese, Hindi...: whichever screen is open)
+//   "them" - expect their language (Vietnamese, Hindi...: the act's language)
 //   "en"   - expect English (you, while holding the talk button)
 //   "auto" - hands-free: Scribe detects the language of each sentence
 // Switching mode finishes the old session (its last sentence still comes through) and
@@ -12,7 +12,8 @@
 // two through secondary_languages. language_code alone is only a hint: with it set to Vietnamese,
 // Scribe still writes out other languages it thinks it hears. Within those two, Scribe's tag is
 // unreliable on short English ("Ok, sure." comes back tagged vi), so hands-free then decides the
-// side from the text instead. Audio captured while the new socket connects is queued, not lost.
+// side from the text instead, except for a language written in the same letters as English
+// (Mauritian Creole), where the tag is all there is. Audio captured while the new socket connects is queued, not lost.
 //
 // Exception: the session listening to *them* ("them" or "auto") is parked rather than closed
 // while you hold the talk button or while the voice plays. A parked session is fed silence
@@ -23,7 +24,7 @@
 // speaker_id) for every commit. A commit can hold several people talking back to back, so it
 // is split into speaker runs before it is delivered to the screen.
 
-import type { Language } from "./languages";
+import { speechCode, type Language } from "./languages";
 
 export type Mode = "them" | "en" | "auto";
 /** "them": their language. "en": English (you). */
@@ -123,15 +124,16 @@ function toBase64(buf: ArrayBuffer) {
   return btoa(s);
 }
 
-type Lang = Pick<Language, "code" | "letters">;
+type Lang = Pick<Language, "code" | "speech" | "letters">;
 
 /** Best guess at a transcript's language from Scribe's tag (when given), falling back to the text itself. */
 function pickLang(lang: Lang, code: string | null | undefined, text: string): SpokenLang {
-  // Scribe sends ISO 639-3 ("vie", "hin", "eng"), which starts with the 639-1 code.
+  // Scribe sends ISO 639-3 ("vie", "hin", "eng"), which starts with the 639-1 code
+  // (Mauritian Creole is heard as French: "fra").
   const c = (code ?? "").toLowerCase();
-  if (c.startsWith(lang.code)) return "them";
+  if (c.startsWith(speechCode(lang))) return "them";
   if (c.startsWith("en")) return "en";
-  if (lang.letters.test(text)) return "them";
+  if (lang.letters?.test(text)) return "them";
   // Written in some other script (e.g. Hindi heard as Urdu): still them, since only you speak English.
   return /(?!\p{Script=Latin})\p{L}/u.test(text) ? "them" : "en";
 }
@@ -266,7 +268,15 @@ class Session {
 
   private lang(text: string, code?: string | null): SpokenLang {
     if (this.mode !== "auto") return this.mode;
-    return pickLang(this.language, this.restricted ? null : code, text);
+    return pickLang(this.language, this.restricted ? this.textOnly(code) : code, text);
+  }
+
+  /**
+   * With "Only … + English", the tag is dropped and the text decides, except for a language written in the same
+   * letters as English (Mauritian Creole): there the text can't tell, so the tag is the only guess.
+   */
+  private textOnly(code: string | null | undefined) {
+    return this.language.letters ? null : code;
   }
 
   /** Whether this socket was opened with secondary_languages (Scribe v3 only). */
@@ -299,11 +309,11 @@ class Session {
       q.set("include_timestamps", "true");
       // Neither one primary: with a primary, noisy short English gets bent toward it ("Ok, cho").
       if (this.restricted) {
-        q.append("secondary_languages", this.language.code);
+        q.append("secondary_languages", speechCode(this.language));
         q.append("secondary_languages", "en");
       }
     } else {
-      q.set("language_code", this.mode === "en" ? "en" : this.language.code);
+      q.set("language_code", this.mode === "en" ? "en" : speechCode(this.language));
       if (this.restricted) q.append("secondary_languages", "en");
     }
 
@@ -434,7 +444,7 @@ class Session {
       this.h.onFinal(said.map((r) => ({
         text: r.text,
         // A single language tag cannot cover several speakers.
-        lang: this.mode === "auto" ? pickLang(this.language, null, r.text) : this.mode,
+        lang: this.mode === "auto" ? pickLang(this.language, this.textOnly(p.code), r.text) : this.mode,
         meta: { ...segment, speaker: r.speaker, audio: this.clip(r.start, r.end) },
       })), segment);
     }

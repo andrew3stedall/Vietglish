@@ -10,10 +10,18 @@ export type Language = {
   brand: [string, string];
   /** The language's English name. */
   name: string;
-  /** ISO 639-1 code: stored on acts and scenes, sent to /api/translate and /api/tts and to ElevenLabs. */
+  /** ISO 639-1 code, or ISO 639-3 when the language has no two-letter one ("mfe"). Stored on acts and scenes, sent to /api/translate and /api/tts. */
   code: string;
-  /** Matches letters that this language uses and English doesn't. Tells the two apart when speech-to-text gives no language tag. */
-  letters: RegExp;
+  /**
+   * ISO 639-1 code that ElevenLabs hears and speaks this language as, when it doesn't support the
+   * language itself (Mauritian Creole goes through French). Leave out to use `code`. See speechCode().
+   */
+  speech?: string;
+  /**
+   * Matches letters that this language uses and English doesn't. Tells the two apart when speech-to-text gives no
+   * language tag. null when it's written in the same plain Latin letters as English: then only the tag can tell.
+   */
+  letters: RegExp | null;
   /** Example for the "Who am I talking to?" box and a person's notes. */
   notesPlaceholder: string;
   /** Example name for someone you'd talk to, shown when naming a voice. */
@@ -58,9 +66,47 @@ export const LANGUAGES: Language[] = [
         "English to Hindi: write natural spoken Hindi in Devanagari: the everyday Hindustani people actually speak, keeping common English words (phone, office, ticket, okay...) where a Hindi speaker would use them, not formal Sanskritised Hindi. Choose the level of respect (आप/तुम, -जी, and the matching verb forms) that fits the relationship described in the speaker notes and earlier turns, addressing whoever spoke to me last unless I say otherwise; with no other signal, use आप and be warm and polite. Hindi verbs agree with gender: follow the speaker notes for mine and for whoever I'm addressing, and if they don't say, use masculine forms for me. Spell out numbers, times and amounts the way someone would say them aloud.",
     },
   },
+  {
+    slug: "thaiglish",
+    brand: ["Thai", "glish"],
+    name: "Thai",
+    code: "th",
+    letters: /[\u0E00-\u0E7F]/,
+    notesPlaceholder: "e.g. my girlfriend's mum, call her khun mae; I'm a man",
+    nameExample: "Pa Noi",
+    prompt: {
+      recognition:
+        "Speech recognition makes mistakes, especially wrong tones or vowel lengths that turn into different words, homophones, and English loanwords written in Thai script. Thai is written without spaces between words and often without punctuation, so sentence boundaries may be missing. Infer what was most likely said from the conversation so far and translate that.",
+      fromEnglish:
+        "English to Thai: write natural spoken Thai in Thai script: the everyday register people actually speak, not formal written Thai. Thai marks the speaker's gender: use ผม and ครับ if I'm a man, ฉัน and ค่ะ (คะ in questions) if I'm a woman; follow the speaker notes, and if they don't say, use masculine forms for me. Choose kin terms and titles (พี่/น้อง/ป้า/ลุง/น้า/คุณ/แม่...) that fit the relationship described in the speaker notes and earlier turns, addressing whoever spoke to me last unless I say otherwise; with no other signal, be warm and polite, with polite particles. Leave out pronouns where a Thai speaker would. Spell out numbers, times and amounts the way someone would say them aloud.",
+    },
+  },
+  {
+    slug: "kreolglish",
+    brand: ["Kreol", "glish"],
+    name: "Mauritian Creole",
+    code: "mfe",
+    // ElevenLabs has no Mauritian Creole for speech-to-text or the voice. It is French-based, so it is
+    // heard and spoken as French: the prompt warns Claude about French spellings, and the voice has a French accent.
+    speech: "fr",
+    letters: null,
+    notesPlaceholder: "e.g. my partner's aunt, call her Tantine; she mixes in French",
+    nameExample: "Tantine Marie",
+    prompt: {
+      recognition:
+        "Speech recognition has no Mauritian Creole and hears it as French, so expect Creole written in French spelling or bent into similar-sounding French words (\"mo pa kone\" as \"moi pas connais\"), plus homophones and run-on sentences. Mauritians also switch into French and English mid-sentence; treat the whole utterance as one thought. Infer what was most likely said from the conversation so far and translate that.",
+      fromEnglish:
+        "English to Mauritian Creole: write natural spoken Mauritian Creole (Kreol Morisien), not French and not Réunion or Seychelles Creole, in the standard spelling (Lortograf Kreol Morisien: mo, to, li, nou, zot, pe, pou, finn, ki manyer). Keep the French and English words Mauritians actually use. Use ou with elders and people I don't know well and to with family and friends my own age, following the relationship described in the speaker notes and earlier turns, addressing whoever spoke to me last unless I say otherwise; with no other signal, use ou and be warm and polite. Spell out numbers, times and amounts the way someone would say them aloud.",
+    },
+  },
 ];
 
 export const DEFAULT_LANGUAGE = LANGUAGES[0];
+
+/** The language code ElevenLabs speech-to-text and voices get for this language. */
+export function speechCode(lang: Pick<Language, "code" | "speech">): string {
+  return lang.speech ?? lang.code;
+}
 
 export function languageByCode(code: string | null | undefined): Language | undefined {
   return LANGUAGES.find((l) => l.code === code);

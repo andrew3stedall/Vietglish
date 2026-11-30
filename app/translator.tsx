@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Archive,
@@ -217,22 +217,52 @@ const dirOf = (lang: SpokenLang): Direction => (lang === "en" ? "from-en" : "to-
 const whoOf = (lang: SpokenLang) => (lang === "en" ? "me" : "them");
 const segmentKey = ({ session, segment }: Segment) => `${session}:${segment}`;
 
+/**
+ * The words of a text with where each starts. Thai has no spaces between words, so words come from the
+ * browser's word segmenter where there is one; punctuation stays with its word.
+ */
+function wordsOf(text: string, lang: string): { index: number; text: string }[] {
+  const spaced = () => [...text.matchAll(/\S+/g)].map((m) => ({ index: m.index!, text: m[0] }));
+  if (typeof Intl === "undefined" || !("Segmenter" in Intl)) return spaced();
+  let segmenter: Intl.Segmenter;
+  try {
+    segmenter = new Intl.Segmenter(lang, { granularity: "word" });
+  } catch {
+    return spaced();
+  }
+  const out: { index: number; text: string }[] = [];
+  for (const run of spaced()) {
+    let word: { index: number; text: string } | null = null;
+    let lead = ""; // punctuation before the run's first word, e.g. an opening quote
+    for (const s of segmenter.segment(run.text)) {
+      if (s.isWordLike) {
+        if (word) out.push(word);
+        word = { index: run.index + s.index - lead.length, text: lead + s.segment };
+        lead = "";
+      } else if (word) word.text += s.segment;
+      else lead += s.segment;
+    }
+    out.push(word ?? run);
+  }
+  return out;
+}
+
 /** A translation being read aloud: words already spoken, the one being spoken, and the ones to come. */
-function ReadAlong({ text, char }: { text: string; char: number }) {
-  const words = [...text.matchAll(/\S+/g)];
+function ReadAlong({ text, char, lang }: { text: string; char: number; lang: string }) {
+  const words = useMemo(() => wordsOf(text, lang), [text, lang]);
   let now = -1;
-  if (char >= 0) for (let i = 0; i < words.length && words[i].index! <= char; i++) now = i;
+  if (char >= 0) for (let i = 0; i < words.length && words[i].index <= char; i++) now = i;
   const out: React.ReactNode[] = [];
   let pos = 0;
-  words.forEach((m, i) => {
-    const start = m.index!;
+  words.forEach((w, i) => {
+    const start = w.index;
     if (start > pos) out.push(text.slice(pos, start));
     out.push(
       <span key={i} className={now < 0 ? undefined : i < now ? "said" : i === now ? "now" : "ahead"}>
-        {m[0]}
+        {w.text}
       </span>,
     );
-    pos = start + m[0].length;
+    pos = start + w.text.length;
   });
   if (pos < text.length) out.push(text.slice(pos));
   return <>{out}</>;
@@ -1976,7 +2006,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
                             </p>
                           ) : t.translation ? (
                             <p className={cn("main", readingThis && "reading")} lang={mainLang}>
-                              {readingThis ? <ReadAlong text={t.translation} char={reading.char} /> : t.translation}
+                              {readingThis ? <ReadAlong text={t.translation} char={reading.char} lang={mainLang} /> : t.translation}
                             </p>
                           ) : null}
                           {/* Until the translation arrives, what was said is the thing to read. */}
