@@ -84,11 +84,41 @@ const lines = {
     m2: ["Just a small cup for me, I'm driving later.", "मेरे लिए बस थोड़ी सी, मुझे बाद में गाड़ी चलानी है।"],
     live: ["कल फ्री हो क्या, मेरे साथ बाज़ार चलो", "Are you free tomorrow? Come to the market with me"],
   },
+  th: {
+    elder: "Pa Noi",
+    elderNotes: "girlfriend's aunt, call her pa; I'm a man",
+    t1: [
+      ["กินข้าวหรือยังลูก", "Have you eaten yet, dear?"],
+      ["ป้าทำต้มยำไว้นะ", "I made tom yum."],
+    ],
+    m1: [
+      ["Not yet, it smells amazing.", "ยังเลยครับ หอมมากเลยครับป้า"],
+      ["Thank you so much!", "ขอบคุณมากครับ"],
+    ],
+    t2: ["นั่งตรงนี้เลย เดี๋ยวลุงไปเอาเบียร์มาให้", "Sit here, I'll grab you a beer."],
+    m2: ["Just a small one for me, I'm driving later.", "ขอนิดเดียวพอครับ เดี๋ยวผมต้องขับรถ"],
+    live: ["พรุ่งนี้ว่างไหม ไปตลาดกับป้าหน่อย", "Are you free tomorrow? Come to the market with me"],
+  },
+  mfe: {
+    elder: "Tantine Marie",
+    elderNotes: "partner's aunt, call her Tantine; use ou",
+    t1: [
+      ["To finn manze?", "Have you eaten?"],
+      ["Mo finn fer enn kari poul.", "I made chicken curry."],
+    ],
+    m1: [
+      ["Not yet, it smells amazing.", "Pa ankor, li sant bon mem Tantine!"],
+      ["Thank you so much!", "Mersi boukou!"],
+    ],
+    t2: ["Asiz la, mo al rod enn labier pou twa.", "Sit here, I'll grab you a beer."],
+    m2: ["Just a small one for me, I'm driving later.", "Enn tigit selman pou mwa, apre mo bizin kondir."],
+    live: ["Eski to lib demin? Vinn bazar ar mwa", "Are you free tomorrow? Come to the market with me"],
+  },
 } as const;
 
 export function demoState(name: string, lang: Language): DemoState | null {
   if (!(DEMO_STATES as readonly string[]).includes(name)) return null;
-  const l = lang.code === "hi" ? lines.hi : lines.vi;
+  const l = lang.code in lines ? lines[lang.code as keyof typeof lines] : lines.vi;
   const elder: Person = {
     id: "p1",
     name: l.elder,
@@ -154,7 +184,7 @@ export function demoState(name: string, lang: Language): DemoState | null {
 function pick(
   name: string,
   base: DemoState,
-  l: (typeof lines)["vi"] | (typeof lines)["hi"],
+  l: (typeof lines)[keyof typeof lines],
   convo: DemoTurn[],
   done: (id: number, who: "them" | "me", pair: readonly [string, string], speaker?: string) => DemoTurn,
 ): DemoState | null {
