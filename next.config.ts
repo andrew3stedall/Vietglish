@@ -13,6 +13,8 @@ const extra = (process.env.DEV_ORIGINS ?? "")
 const nextConfig: NextConfig = {
   // Native addon for on-device voice recognition (lib/voiceprints.ts); load it from node_modules as is.
   serverExternalPackages: ["sherpa-onnx-node"],
+  // No Next.js badge in the corner while using the app through `next dev`; build and runtime errors still show.
+  devIndicators: false,
   allowedDevOrigins: ["**.ts.net", "10.**", "192.168.**", "172.**", "*.local", ...extra],
   // The old one-screen-per-language addresses. Each language is now an act the user makes on /.
   redirects: async () => [{ source: "/:lang(vietglish|hinglish)", destination: "/", permanent: false }],

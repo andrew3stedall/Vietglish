@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Vietglish: two people talking. Full-bleed square; iOS and Android round the corners. -->
+  <rect width="512" height="512" fill="#b9380b"/>
+  <!-- their bubble (outline, upper left) -->
+  <path d="M96 118h208a36 36 0 0 1 36 36v96a36 36 0 0 1-36 36H178l-52 44v-44h-30a36 36 0 0 1-36-36v-96a36 36 0 0 1 36-36z"
+        fill="none" stroke="#fff" stroke-width="22" stroke-linejoin="round"/>
+  <!-- your bubble (solid, lower right) -->
+  <path d="M232 226h184a36 36 0 0 1 36 36v88a36 36 0 0 1-36 36h-26v42l-50-42H232a36 36 0 0 1-36-36v-88a36 36 0 0 1 36-36z"
+        fill="#fff"/>
+  <rect x="244" y="270" width="148" height="18" rx="9" fill="#b9380b"/>
+  <rect x="244" y="316" width="104" height="18" rx="9" fill="#b9380b"/>
+</svg>

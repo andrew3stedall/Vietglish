@@ -75,6 +75,7 @@ How to use Vietglish in a real conversation. Everything here applies to every la
 | **Read English to me** | Reads their translated lines aloud with your browser's built-in English voice, for when you can't look at the screen. The word being read is lit up (if your browser's voice reports word positions; most built-in voices do). The mic pauses while it reads. |
 | **Recognising you in hands-free** | Whether the app knows your voice yet. It learns from everything you say with the talk button, and hands-free then tells you from them by voice. **Forget** deletes it. See [Recognising your own voice](#recognising-your-own-voice). |
 | **Saved voices** | Everyone whose voice you saved, with **Forget** for each. |
+| **Install app** | Adds Vietglish to your home screen so it opens full screen like an app. Opening the app in a browser also asks you to install it, each time, until you install it or tap **Not now** (then it stays here). On iPhone it explains Share → Add to Home Screen in Safari instead. Hidden once installed. |
 | **Download backup** | Saves a copy of every act and scene to your device. Saved voices aren't included. |
 
 ### Status

@@ -46,6 +46,7 @@ import {
 import { ActBadge, LangCode } from "./act-badge";
 import { ActSheet, type ActDraft } from "./act-sheet";
 import { AppSettingsSheet, type Voice } from "./app-settings";
+import { useInstall } from "./install";
 import { DeleteSceneDialog, MoveDialog, NewSceneDialog, RenameDialog } from "./scene-dialogs";
 import { SceneSearch } from "./scene-search";
 import type { MyVoice, Person } from "./people";
@@ -163,6 +164,7 @@ export function ScenesHome({
   useEffect(() => setVoiceId(settings.voiceId), [settings.voiceId]);
   const [toast] = useState(() => createToaster());
   useEffect(() => () => toast.dismiss(), [toast]);
+  const install = useInstall();
   /** Report a change that didn't save; reloading shows what is actually stored. */
   const saved = (p: Promise<unknown> | undefined) =>
     void p?.catch((err: Error) => toast("Couldn't save that", { description: `${err.message} Reload to see what's saved.` }));
@@ -339,6 +341,7 @@ export function ScenesHome({
         onForgetMe={() => persist?.forgetMe()}
         onForgetPerson={(p) => persist?.forgetPerson(p)}
         backupHref="/api/backup"
+        install={install}
       />
       <NewSceneDialog
         open={dialog?.kind === "new-scene"}
