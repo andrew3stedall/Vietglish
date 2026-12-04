@@ -1,10 +1,12 @@
 # User guide
 
-How to use Vietglish in a real conversation. Everything here applies to every language (Vietnamese, Hindi, Thai, Mauritian Creole, Filipino); only the language changes.
+How to use Vietglish in a real conversation. Everything here applies to every language (Vietnamese, Hindi, Thai, Mauritian Creole, Filipino, Mandarin); only the language changes.
 
 **Mauritian Creole** works less well than the others. ElevenLabs can't hear or speak it, so the app treats it as French: what they say is heard as French and then turned into English, and your replies are written in Creole but your voice reads them with a French accent. Teach the app your voice early (hold the button a few times), because in hands-free it can't tell Creole from English by the letters.
 
 **Filipino** is written in the same letters as English, and Filipinos switch into English mid-sentence (Taglish), so the same goes for hands-free: teach the app your voice early, or a mostly-English sentence of theirs may land on your side.
+
+**Mandarin** is written in Chinese characters, so hands-free can tell it from English by the text. Its speech has no spaces, so a long stretch may stay in one bubble until they pause. Speech recognition has not been tried with real speakers yet.
 
 ## Acts and scenes
 
@@ -62,7 +64,7 @@ How to use Vietglish in a real conversation. Everything here applies to every la
 | Setting | What it does |
 | --- | --- |
 | **Language** | The act's other language. Fixed once the act has a scene; make another act for another language. |
-| **Who am I talking to?** | A short note sent with every translation so Claude picks the right pronouns, politeness and tone (Vietnamese anh/chị/cô…, Hindi आप/तुम and -जी, Filipino po and Tita/Kuya). In Hindi and Thai, saying whether you're a man or a woman helps too: Hindi verbs change with gender, and Thai uses ผม/ครับ for a man and ฉัน/ค่ะ for a woman. Without it, the app assumes you're a man. |
+| **Who am I talking to?** | A short note sent with every translation so Claude picks the right pronouns, politeness and tone (Vietnamese anh/chị/cô…, Hindi आप/तुम and -जी, Filipino po and Tita/Kuya, Mandarin 你 and 奶奶/叔叔 in casual speech). In Hindi and Thai, saying whether you're a man or a woman helps too: Hindi verbs change with gender, and Thai uses ผม/ครับ for a man and ฉัน/ค่ะ for a woman. Without it, the app assumes you're a man. |
 | **Only Vietnamese + English** | On by default. Speech-to-text only considers the act's language and English, so it stops guessing other languages. Turn it off if someone switches to a third language. See [Only two languages](#only-two-languages). |
 
 **App settings** (⚙ on the list, or from scene settings) apply to every act:

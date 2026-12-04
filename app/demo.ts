@@ -129,6 +129,21 @@ const lines = {
     m2: ["Just a small one for me, I'm driving later.", "Konti lang po sa akin, magda-drive pa po ako mamaya."],
     live: ["Libre ka ba bukas? Samahan mo ako sa palengke", "Are you free tomorrow? Come to the market with me"],
   },
+  zh: {
+    elder: "Nǎinai Li",
+    elderNotes: "partner's grandmother, call her Nǎinai; she's older",
+    t1: [
+      ["你吃饭了吗，宝贝？", "Have you eaten yet, sweetheart?"],
+      ["我做了红烧肉哦。", "I made braised pork."],
+    ],
+    m1: [
+      ["Not yet, it smells amazing.", "还没呢，好香啊！"],
+      ["Thank you so much!", "谢啦奶奶！"],
+    ],
+    t2: ["你坐这儿呗，我去给你拿瓶啤酒。", "Sit here, I'll grab you a beer."],
+    m2: ["Just a small one for me, I'm driving later.", "给我来小杯就行啦，待会儿还得开车呢。"],
+    live: ["明天有空吗？跟我一起去菜市场吧", "Are you free tomorrow? Come to the market with me"],
+  },
 } as const;
 
 export function demoState(name: string, lang: Language): DemoState | null {

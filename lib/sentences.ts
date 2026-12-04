@@ -14,7 +14,8 @@
 export const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 // Sentence-ending punctuation (Hindi uses the danda), any closing quotes or brackets, then a space.
-const SENTENCE_END = /[.?!…।]+["'”’)\]]*\s+/gu;
+// Chinese full stops (。！？) end a sentence without a space after them.
+const SENTENCE_END = /[.?!…।]+["'”’)\]]*\s+|[。！？]+["'”’）」]*\s*/gu;
 const ABBREVIATION = /(?:^|\s)(?:mr|mrs|ms|dr|st|jr|sr|vs|etc|e\.g|i\.e)\.$/i;
 
 /**

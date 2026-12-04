@@ -187,7 +187,7 @@ stateDiagram-v2
 
 | Mode | Scribe query parameters | Transcript event used | Language of the result |
 | --- | --- | --- | --- |
-| `"them"` | `language_code=` the act's speech code (`vi`, `hi`, `th`, `fil`, or `fr` for Mauritian Creole: `speechCode()` in `lib/languages.ts`), plus `secondary_languages=en` with **Only … + English** on | `committed_transcript` | Always their language → "Them" |
+| `"them"` | `language_code=` the act's speech code (`vi`, `hi`, `th`, `fil`, `zh`, or `fr` for Mauritian Creole: `speechCode()` in `lib/languages.ts`), plus `secondary_languages=en` with **Only … + English** on | `committed_transcript` | Always their language → "Them" |
 | `"en"` | `language_code=en` | `committed_transcript` | Always English → "You" |
 | `"auto"` | `include_language_detection=true&include_timestamps=true`, plus `secondary_languages=<code>&secondary_languages=en` (no `language_code`) with **Only … + English** on | `committed_transcript_with_timestamps` | From its `language_code`, except with **Only … + English** on, where the tag is ignored and only the text is used (see below). If the tag is missing or another language, the text is checked for the language's own letters (`letters` in `lib/languages.ts`: Vietnamese tone marks, Devanagari, Thai script…), and any other non-Latin script also counts as them (e.g. Hindi heard as Urdu). Mauritian Creole and Filipino have no letters of their own (`letters: null`), so their tag (`fra`, `fil`) is used even with **Only … + English** on. |
 | `null` | no session | — | Mic stays open but audio is dropped |
