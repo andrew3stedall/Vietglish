@@ -18,6 +18,11 @@ export type Language = {
    */
   speech?: string;
   /**
+   * The ISO 639-3 code Scribe tags this language with, when it doesn't start with `speech` ("zho" for
+   * Mandarin, where "zh" is the 639-1 code). Leave out when Scribe's tag starts with the code. See pickLang().
+   */
+  scribeTag?: string;
+  /**
    * Matches letters that this language uses and English doesn't. Tells the two apart when speech-to-text gives no
    * language tag. null when it's written in the same plain Latin letters as English: then only the tag can tell.
    */
@@ -97,6 +102,23 @@ export const LANGUAGES: Language[] = [
         "Speech recognition has no Mauritian Creole and hears it as French, so expect Creole written in French spelling or bent into similar-sounding French words (\"mo pa kone\" as \"moi pas connais\"), plus homophones and run-on sentences. Mauritians also switch into French and English mid-sentence; treat the whole utterance as one thought. Infer what was most likely said from the conversation so far and translate that.",
       fromEnglish:
         "English to Mauritian Creole: write natural spoken Mauritian Creole (Kreol Morisien), not French and not Réunion or Seychelles Creole, in the standard spelling (Lortograf Kreol Morisien: mo, to, li, nou, zot, pe, pou, finn, ki manyer). Keep the French and English words Mauritians actually use. Use ou with elders and people I don't know well and to with family and friends my own age, following the relationship described in the speaker notes and earlier turns, addressing whoever spoke to me last unless I say otherwise; with no other signal, use ou and be warm and polite. Spell out numbers, times and amounts the way someone would say them aloud.",
+    },
+  },
+  {
+    slug: "mandaglish",
+    brand: ["Manda", "glish"],
+    name: "Mandarin",
+    code: "zh",
+    // Scribe tags Mandarin "zho" (checked 2026-12-04 with synthesised speech), not "zh".
+    scribeTag: "zho",
+    letters: /[㐀-䶿一-鿿]/,
+    notesPlaceholder: "e.g. my partner's grandmother, call her Nǎinai; she's older",
+    nameExample: "Nǎinai Li",
+    prompt: {
+      recognition:
+        "Speech recognition makes mistakes, especially homophones (Mandarin has very few sounds, so many characters sound alike), tone errors, words split or joined in the wrong place, and English words written as Chinese transliterations. Mandarin has no spaces between words, and speech-to-text may drop punctuation. Speakers often mix in English words mid-sentence; treat the whole utterance as one thought. Infer what was most likely said from the conversation so far and translate that.",
+      fromEnglish:
+        "English to Mandarin: write casual, everyday spoken Mandarin (Putonghua) in Simplified characters, the way friends and family actually chat: short, relaxed sentences, colloquial particles (吧, 啊, 呀, 嘛, 啦, 哦) and contractions like 咱们 or 这儿, not formal or written Chinese. Use 你 by default, and drop 您 entirely. Keep English words Chinese speakers would use directly (OK, WiFi, Uber...). Use the kin terms and nicknames people use at home (奶奶, 叔叔, 姐, 哥...) that fit the relationship described in the speaker notes and earlier turns, addressing whoever spoke to me last unless I say otherwise; with no other signal, stay friendly and relaxed. Use normal Chinese punctuation (，。？！), no pinyin. Spell out numbers, times and amounts the way someone would say them aloud.",
     },
   },
   {

@@ -124,14 +124,14 @@ function toBase64(buf: ArrayBuffer) {
   return btoa(s);
 }
 
-type Lang = Pick<Language, "code" | "speech" | "letters">;
+type Lang = Pick<Language, "code" | "speech" | "scribeTag" | "letters">;
 
 /** Best guess at a transcript's language from Scribe's tag (when given), falling back to the text itself. */
 function pickLang(lang: Lang, code: string | null | undefined, text: string): SpokenLang {
   // Scribe sends ISO 639-3 ("vie", "hin", "eng"), which starts with the 639-1 code
-  // (Mauritian Creole is heard as French: "fra").
+  // (Mauritian Creole is heard as French: "fra"; Mandarin is "zho", set as scribeTag).
   const c = (code ?? "").toLowerCase();
-  if (c.startsWith(speechCode(lang))) return "them";
+  if (c.startsWith(lang.scribeTag ?? speechCode(lang))) return "them";
   if (c.startsWith("en")) return "en";
   if (lang.letters?.test(text)) return "them";
   // Written in some other script (e.g. Hindi heard as Urdu): still them, since only you speak English.

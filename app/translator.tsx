@@ -66,6 +66,7 @@ import { ActBadge } from "./act-badge";
 import { DeleteSceneDialog, MoveDialog, RenameDialog } from "./scene-dialogs";
 import { Toast, ToastAction, ToastDescription, ToastRegion, ToastTitle, createToaster } from "@ui-sdk/react/toast";
 import { AppSettingsSheet } from "./app-settings";
+import { useInstall } from "./install";
 import { ActSheet } from "./act-sheet";
 import { LineDialog } from "./line-dialog";
 import {
@@ -321,6 +322,7 @@ function plainError(msg: string): string {
  */
 export function Translator({ language, scene, data }: { language: string; scene: SceneChrome; data?: SceneData }) {
   const lang = languageByCode(language) ?? DEFAULT_LANGUAGE;
+  const install = useInstall();
   const [title, setTitle] = useState({ text: scene.title, source: scene.titleSource });
   const [renaming, setRenaming] = useState(scene.renaming ?? false);
   const [settingsOpen, setSettingsOpen] = useState(scene.settingsOpen ?? false);
@@ -1897,6 +1899,7 @@ export function Translator({ language, scene, data }: { language: string; scene:
         onForgetMe={forgetMyVoice}
         onForgetPerson={forgetPerson}
         backupHref="/api/backup"
+        install={install}
       />
 
       <LineDialog

@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, X } from "lucide-react";
+import { Download, MonitorSmartphone, X } from "lucide-react";
 import {
   Dialog,
   DialogBackdrop,
@@ -14,6 +14,7 @@ import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/react/select";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import type { Install } from "./install";
 import { MyVoiceStatus, SavedPeople, type MyVoice, type Person } from "./people";
 
 export type Voice = { id: string; name: string; category: string };
@@ -32,6 +33,7 @@ export function AppSettingsSheet({
   onForgetMe,
   onForgetPerson,
   backupHref,
+  install,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -45,6 +47,8 @@ export function AppSettingsSheet({
   onForgetMe: () => void;
   onForgetPerson: (p: Person) => void;
   backupHref: string;
+  /** How this browser can install the app, or null when it's installed or can't be. */
+  install: Install;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange} presentation="auto">
@@ -92,6 +96,30 @@ export function AppSettingsSheet({
           <div className="settings-section">
             <MyVoiceStatus voice={myVoice} onForget={onForgetMe} />
             <SavedPeople people={people} onForget={onForgetPerson} />
+          </div>
+        )}
+        {install && (
+          <div className="settings-section">
+            <div className="setting-row backup-row">
+              <span>
+                <span className="setting-label">Install app</span>
+                <small>
+                  {install.kind === "ios"
+                    ? "In Safari, tap Share, then Add to Home Screen. It then opens full screen like an app."
+                    : "Adds Vietglish to your home screen. It then opens full screen like an app."}
+                </small>
+              </span>
+              {install.kind === "prompt" && (
+                <button
+                  type="button"
+                  onClick={() => void install.install()}
+                  className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-11")}
+                >
+                  <MonitorSmartphone aria-hidden />
+                  Install
+                </button>
+              )}
+            </div>
           </div>
         )}
         <div className="settings-section">
